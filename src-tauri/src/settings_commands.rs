@@ -90,20 +90,27 @@ pub(crate) fn apply_settings(
     previous: &AppSettings,
     next: &AppSettings,
 ) -> Result<(), String> {
+    // 1. Validasi konfigurasi baru.
     next.validate()
         .map_err(|error| format!("Konfigurasi tidak valid: {error}"))?;
 
+    // 2. Ambil status autostart sebelumnya dan berikutnya.
     let previous_autostart = autostart::is_enabled(app)?;
     let next_autostart = next.general.launch_at_startup;
 
+    // 3. Periksa perubahan konfigurasi.
     let shortcuts_changed = previous.shortcuts != next.shortcuts;
     let autostart_changed = previous_autostart != next_autostart;
 
+    // 4. Terapkan perubahan shortcut.
     if shortcuts_changed {
         shortcuts::replace_shortcuts(app, &previous.shortcuts, &next.shortcuts)?;
     }
 
-    if autostart_changed && let Err(error) = autostart::set_enabled(app, next_autostart) {
+    // 5. Terapkan perubahan autostart.
+    if autostart_changed
+        && let Err(error) = autostart::set_enabled(app, next_autostart)
+    {
         if shortcuts_changed
             && let Err(rollback_error) =
                 shortcuts::replace_shortcuts(app, &next.shortcuts, &previous.shortcuts)
@@ -116,6 +123,7 @@ pub(crate) fn apply_settings(
         return Err(error);
     }
 
+    // 6. Simpan konfigurasi ke penyimpanan lokal.
     if let Err(error) = store.save(next) {
         let mut rollback_errors = Vec::new();
 
@@ -142,6 +150,18 @@ pub(crate) fn apply_settings(
         return Err(error);
     }
 
+    // 7. Sinkronisasi Notification Watcher setelah konfigurasi berhasil disimpan.
+    if previous.privacy.notification_access_enabled
+        != next.privacy.notification_access_enabled
+    {
+        if next.privacy.notification_access_enabled {
+            crate::notifications::start_notification_watcher(app);
+        } else {
+            crate::notifications::stop_notification_watcher();
+        }
+    }
+
+    // 8. Semua proses berhasil.
     Ok(())
 }
 

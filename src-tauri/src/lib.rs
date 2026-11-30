@@ -16,7 +16,7 @@ mod settings_commands;
 mod settings_store;
 mod settings_window;
 mod shortcuts;
-
+mod launcher_files;
 // Bagian yang memakai API sistem punya satu berkas per platform;
 // bentuk publiknya sama.
 #[cfg(windows)]
@@ -206,9 +206,12 @@ pub fn run() {
                 eprintln!("Gagal membuat ikon tray: {error}");
             }
 
-            media::start_media_watcher(app.handle());
-            monitor::start_monitor(app.handle());
-            notifications::start_notification_watcher(app.handle());
+           media::start_media_watcher(app.handle());
+monitor::start_monitor(app.handle());
+
+if settings.privacy.notification_access_enabled {
+    notifications::start_notification_watcher(app.handle());
+}
 
             // ============================================================
             // Quick Shelf
@@ -272,6 +275,11 @@ pub fn run() {
             launcher_apps::launcher_launch_app,
             launcher_usage::launcher_usage_list,
             launcher_usage::launcher_set_favorite,
+            launcher_files::launcher_search_files,
+            launcher_files::launcher_refresh_files,
+            launcher_files::launcher_open_file,
+            launcher_usage::launcher_command_history_record,
+            launcher_usage::launcher_command_history_list,
         ]);
 
     let app = builder
