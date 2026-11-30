@@ -268,6 +268,7 @@ pub fn run() {
             launcher_window::launcher_open_window,
             launcher_apps::launcher_search_apps,
             launcher_apps::launcher_refresh_apps,
+            launcher_apps::launcher_load_app_icons,
             launcher_apps::launcher_launch_app,
             launcher_usage::launcher_usage_list,
             launcher_usage::launcher_set_favorite,

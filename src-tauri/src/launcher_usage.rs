@@ -166,24 +166,16 @@ pub fn launcher_usage_list(
     state: tauri::State<'_, LauncherUsageState>,
 ) -> Result<Vec<LauncherUsageWithIcon>, String> {
     let usage = state.list()?;
-    let apps = crate::launcher_apps::launcher_all_apps()?;
 
     Ok(usage
         .into_iter()
-        .map(|item| {
-            let icon = apps
-                .iter()
-                .find(|app| app.id == item.app_id)
-                .and_then(|app| app.icon.clone());
-
-            LauncherUsageWithIcon {
-                app_id: item.app_id,
-                app_name: item.app_name,
-                launch_count: item.launch_count,
-                last_launched: item.last_launched,
-                is_favorite: item.is_favorite,
-                icon,
-            }
+        .map(|item| LauncherUsageWithIcon {
+            app_id: item.app_id,
+            app_name: item.app_name,
+            launch_count: item.launch_count,
+            last_launched: item.last_launched,
+            is_favorite: item.is_favorite,
+            icon: None,
         })
         .collect())
 }

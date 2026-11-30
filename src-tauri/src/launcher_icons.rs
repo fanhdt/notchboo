@@ -1,17 +1,17 @@
+
 #[cfg(windows)]
 use std::{
     collections::HashMap,
     mem::zeroed,
-    path::Path,
     ptr::null_mut,
     sync::{Mutex, OnceLock},
 };
 
 #[cfg(windows)]
-use base64::{Engine, engine::general_purpose::STANDARD};
+use base64::{engine::general_purpose::STANDARD, Engine};
 
 #[cfg(windows)]
-use image::{ExtendedColorType, ImageEncoder, codecs::png::PngEncoder};
+use image::{codecs::png::PngEncoder, ExtendedColorType, ImageEncoder};
 
 #[cfg(windows)]
 use windows_sys::Win32::{
@@ -25,7 +25,7 @@ use windows_sys::Win32::{
             SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON, SHGFI_PIDL, SHGetFileInfoW,
             SHParseDisplayName,
         },
-        WindowsAndMessaging::{DI_NORMAL, DestroyIcon, DrawIconEx},
+        WindowsAndMessaging::{DestroyIcon, DrawIconEx, DI_NORMAL},
     },
 };
 
@@ -71,8 +71,8 @@ impl ComGuard {
         // COINIT_APARTMENTTHREADED = 0x2
         let result = unsafe { CoInitializeEx(null_mut(), 0x2) };
 
-        // RPC_E_CHANGED_MODE: thread sudah diinisialisasi dengan
-        // apartment berbeda. COM tetap tersedia pada thread tersebut.
+        // RPC_E_CHANGED_MODE: COM sudah diinisialisasi dengan
+        // apartment berbeda. COM tetap dapat digunakan pada thread tersebut.
         if result < 0 && result != 0x80010106u32 as i32 {
             return None;
         }
@@ -125,7 +125,14 @@ fn icon_handle_to_data_url(
 
         let mut bits = null_mut();
 
-        let bitmap = CreateDIBSection(dc, &bitmap_info, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
+        let bitmap = CreateDIBSection(
+            dc,
+            &bitmap_info,
+            DIB_RGB_COLORS,
+            &mut bits,
+            null_mut(),
+            0,
+        );
 
         if bitmap.is_null() || bits.is_null() {
             if !bitmap.is_null() {
@@ -165,7 +172,11 @@ fn icon_handle_to_data_url(
         let mut pixels = vec![0u8; ICON_BYTE_COUNT];
 
         if drawn != 0 {
-            std::ptr::copy_nonoverlapping(bits.cast::<u8>(), pixels.as_mut_ptr(), ICON_BYTE_COUNT);
+            std::ptr::copy_nonoverlapping(
+                bits.cast::<u8>(),
+                pixels.as_mut_ptr(),
+                ICON_BYTE_COUNT,
+            );
         }
 
         DeleteObject(bitmap);
@@ -176,7 +187,7 @@ fn icon_handle_to_data_url(
             return None;
         }
 
-        // DIB memakai BGRA, sedangkan PNG membutuhkan RGBA.
+        // DIB menggunakan BGRA, sedangkan PNG membutuhkan RGBA.
         for pixel in pixels.chunks_exact_mut(4) {
             pixel.swap(0, 2);
         }
@@ -203,59 +214,9 @@ fn icon_handle_to_data_url(
     }
 }
 
-#[cfg(windows)]
-fn extract_icon_uncached(path: &Path) -> Option<String> {
-    let raw_path = path.as_os_str().to_string_lossy();
-
-    // SHGetFileInfo lebih kompatibel dengan path biasa daripada
-    // extended-length path hasil canonicalize().
-    let normalized_path = if let Some(unc_path) = raw_path.strip_prefix(r"\\?\UNC\") {
-        format!(r"\\{}", unc_path)
-    } else if let Some(normal_path) = raw_path.strip_prefix(r"\\?\") {
-        normal_path.to_string()
-    } else {
-        raw_path.into_owned()
-    };
-
-    let wide_path: Vec<u16> = normalized_path
-        .encode_utf16()
-        .chain(std::iter::once(0))
-        .collect();
-
-    unsafe {
-        let mut file_info: SHFILEINFOW = zeroed();
-
-        let result = SHGetFileInfoW(
-            wide_path.as_ptr(),
-            0,
-            &mut file_info,
-            std::mem::size_of::<SHFILEINFOW>() as u32,
-            SHGFI_ICON | SHGFI_LARGEICON,
-        );
-
-        if result == 0 || file_info.hIcon.is_null() {
-            return None;
-        }
-
-        icon_handle_to_data_url(file_info.hIcon)
-    }
-}
-
-/// Mengambil ikon dari file shortcut atau executable.
-#[cfg(windows)]
-pub fn extract_icon_data_url(path: &Path) -> Option<String> {
-    let key = format!("file:{}", path.to_string_lossy().to_lowercase());
-
-    cached_icon(&key, || extract_icon_uncached(path))
-}
-
 /// Mengambil ikon aplikasi langsung dari Windows AppsFolder.
 ///
-/// Cocok untuk aplikasi UWP/Packaged App seperti Calculator dan Calendar,
-/// serta aplikasi desktop yang terdaftar di Windows Start Apps.
-#[cfg(windows)]
-
-/// Mengambil ikon aplikasi langsung dari Windows AppsFolder.
+/// Mendukung aplikasi UWP dan Packaged App seperti Calculator dan Calendar.
 #[cfg(windows)]
 pub fn extract_appsfolder_icon_data_url(app_id: &str) -> Option<String> {
     if app_id.trim().is_empty() || app_id.contains(['\0', '\r', '\n']) {
@@ -267,8 +228,6 @@ pub fn extract_appsfolder_icon_data_url(app_id: &str) -> Option<String> {
     cached_icon(&key, || {
         let _com = ComGuard::initialize()?;
 
-        // Windows mendukung parsing name shell:AppsFolder.
-        // CLSID dipertahankan sebagai fallback kompatibilitas.
         let parsing_names = [
             format!(r"shell:AppsFolder\{app_id}"),
             format!(r"::{{4234d49b-0245-4df3-b780-3893943456e1}}\{app_id}"),
@@ -317,12 +276,6 @@ pub fn extract_appsfolder_icon_data_url(app_id: &str) -> Option<String> {
 
         None
     })
-}
-
-
-#[cfg(not(windows))]
-pub fn extract_icon_data_url(_path: &std::path::Path) -> Option<String> {
-    None
 }
 
 #[cfg(not(windows))]

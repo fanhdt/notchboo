@@ -30,7 +30,7 @@ const SHORTCUT_ITEMS = [
 
 const controlClass = "rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm text-white outline-none transition-colors focus:border-accent/60";
 
-const checkboxClass = "h-4 w-4 cursor-pointer accent-[#c8e63c]";
+const checkboxClass = "h-4 w-4 cursor-pointer accent-accent";
 
 function SectionHeading({ title, description }: { title: string; description: string }) {
   return (
@@ -324,10 +324,10 @@ export default function SettingsPage() {
         <div data-tauri-drag-region className="flex flex-1 items-center gap-2">
           <span className="pointer-events-none text-accent">✳</span>
           <h1 className="pointer-events-none text-sm font-semibold tracking-tight text-white">Pengaturan Mochi</h1>
-          <span className="ml-1 rounded-md bg-white/5 px-2 py-0.5 text-[10px] text-white/35">SETTINGS</span>
+          <span className="ml-1 rounded-md bg-white/5 px-2 py-0.5 text-micro text-white/35">SETTINGS</span>
         </div>
 
-        <span className="mr-3 text-[10px] text-white/35" role="status" aria-live="polite">
+        <span className="mr-3 text-micro text-white/35" role="status" aria-live="polite">
           {saving ? "Menyimpan..." : error ? "Gagal menyimpan" : " "}
         </span>
 
@@ -342,7 +342,7 @@ export default function SettingsPage() {
 
       <div className="flex min-h-0 flex-1">
         <aside className="flex w-52 shrink-0 flex-col border-r border-white/5 p-3">
-          <p className="mb-3 px-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-white/30">Preferences</p>
+          <p className="mb-3 px-2 text-micro font-semibold uppercase tracking-[0.16em] text-white/30">Preferences</p>
 
           <nav className="flex flex-col gap-1" aria-label="Kategori pengaturan">
             {SECTIONS.map((item) => {
@@ -357,15 +357,15 @@ export default function SettingsPage() {
                   className={`flex flex-col rounded-lg px-3 py-2.5 text-left transition-colors ${active ? "bg-accent/10 text-accent" : "text-white/55 hover:bg-white/5 hover:text-white/85"}`}
                 >
                   <span className="text-sm font-medium">{item.label}</span>
-                  <span className={`mt-0.5 text-[10px] ${active ? "text-accent/60" : "text-white/30"}`}>{item.description}</span>
+                  <span className={`mt-0.5 text-micro ${active ? "text-accent/60" : "text-white/30"}`}>{item.description}</span>
                 </button>
               );
             })}
           </nav>
 
           <div className="mt-auto border-t border-white/5 px-2 pt-3">
-            <p className="text-[10px] text-white/30">Mochi Desktop</p>
-            <p className="mt-1 text-[10px] text-white/20">Version 0.1.1</p>
+            <p className="text-micro text-white/30">Mochi Desktop</p>
+            <p className="mt-1 text-micro text-white/20">Version 0.1.1</p>
           </div>
         </aside>
 
@@ -373,11 +373,11 @@ export default function SettingsPage() {
           <div className="mx-auto max-w-3xl px-7 py-7">
             <div className="mb-7 flex items-center justify-between">
               <div>
-                <p className="mb-1 text-[10px] font-medium uppercase tracking-[0.16em] text-accent/70">Settings / {section.label}</p>
+                <p className="mb-1 text-micro font-medium uppercase tracking-[0.16em] text-accent/70">Settings / {section.label}</p>
                 <h2 className="text-xl font-semibold tracking-tight text-white">{section.label}</h2>
                 <p className="mt-1 text-xs text-white/40">{section.description}</p>
               </div>
-              <span className="rounded-full border border-white/10 px-3 py-1 text-[10px] text-white/35">Mochi</span>
+              <span className="rounded-full border border-white/10 px-3 py-1 text-micro text-white/35">Mochi</span>
             </div>
 
             {activeSection === "general" && (
@@ -441,7 +441,7 @@ export default function SettingsPage() {
                       max="100"
                       value={settings.appearance.transparency}
                       onChange={(event) => updateAppearance("transparency", Number(event.target.value))}
-                      className="w-full accent-[#c8e63c]"
+                      className="w-full accent-accent"
                       aria-label="Transparansi"
                     />
                     <span className="w-8 text-right text-xs tabular-nums text-white/55">{settings.appearance.transparency}</span>
@@ -512,15 +512,7 @@ export default function SettingsPage() {
 
                 <SettingRow title="Volume global" description="Atur volume seluruh suara notifikasi Mochi.">
                   <div className="flex w-44 items-center gap-3">
-                    <input
-                      type="range"
-                      min="0"
-                      max="100"
-                      value={Math.round(sound.settings.volume * 100)}
-                      onChange={(event) => sound.setVolume(Number(event.target.value) / 100)}
-                      className="w-full accent-[#c8e63c]"
-                      aria-label="Volume global"
-                    />
+                    <input type="range" min="0" max="100" value={Math.round(sound.settings.volume * 100)} onChange={(event) => sound.setVolume(Number(event.target.value) / 100)} className="w-full accent-accent" aria-label="Volume global" />
                     <span className="w-9 text-right text-xs tabular-nums text-white/55">{Math.round(sound.settings.volume * 100)}%</span>
                   </div>
                 </SettingRow>
@@ -845,7 +837,7 @@ export default function SettingsPage() {
                     )}
                   </div>
 
-                  <p className="mt-3 text-[10px] text-white/30">{settings.privacy.excludedApps.length} aplikasi dikecualikan</p>
+                  <p className="mt-3 text-micro text-white/30">{settings.privacy.excludedApps.length} aplikasi dikecualikan</p>
                 </div>
               </section>
             )}
@@ -900,22 +892,22 @@ export default function SettingsPage() {
 
                       <div className="grid grid-cols-2 gap-3">
                         <div className="rounded-lg bg-black/20 p-3">
-                          <p className="text-[10px] text-white/35">Configuration version</p>
+                          <p className="text-micro text-white/35">Configuration version</p>
                           <p className="mt-1 text-sm font-medium text-white/80">{importPreview.version}</p>
                         </div>
 
                         <div className="rounded-lg bg-black/20 p-3">
-                          <p className="text-[10px] text-white/35">Theme</p>
+                          <p className="text-micro text-white/35">Theme</p>
                           <p className="mt-1 text-sm font-medium capitalize text-white/80">{importPreview.appearance.theme}</p>
                         </div>
 
                         <div className="rounded-lg bg-black/20 p-3">
-                          <p className="text-[10px] text-white/35">Configured shortcuts</p>
+                          <p className="text-micro text-white/35">Configured shortcuts</p>
                           <p className="mt-1 text-sm font-medium text-white/80">{Object.values(importPreview.shortcuts).filter(Boolean).length}</p>
                         </div>
 
                         <div className="rounded-lg bg-black/20 p-3">
-                          <p className="text-[10px] text-white/35">Startup</p>
+                          <p className="text-micro text-white/35">Startup</p>
                           <p className="mt-1 text-sm font-medium text-white/80">{importPreview.general.launchAtStartup ? "Enabled" : "Disabled"}</p>
                         </div>
                       </div>
@@ -967,7 +959,7 @@ export default function SettingsPage() {
                   <div>
                     <h3 className="text-lg font-semibold text-white">Mochi</h3>
                     <p className="mt-1 text-xs text-white/40">Modular On-device Companion for Human Interaction</p>
-                    <p className="mt-2 text-[10px] text-accent">Version 0.1.1</p>
+                    <p className="mt-2 text-micro text-accent">Version 0.1.1</p>
                   </div>
                 </div>
 
@@ -995,7 +987,7 @@ export default function SettingsPage() {
             )}
 
             <div className="mt-10 border-t border-white/5 pt-4">
-              <p className="text-[10px] leading-relaxed text-white/25">Perubahan disimpan otomatis ke konfigurasi lokal Mochi.</p>
+              <p className="text-micro leading-relaxed text-white/25">Perubahan disimpan otomatis ke konfigurasi lokal Mochi.</p>
             </div>
           </div>
         </main>

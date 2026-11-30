@@ -26,16 +26,16 @@ export default function TasksView({ api }: { api: TasksApi }) {
   if (due) {
     return (
       <div role="alert" className="flex w-full flex-col items-center gap-2" onClick={(event) => event.stopPropagation()}>
-        <span className="text-[11px] font-medium text-amber-300">Pengingat tugas</span>
+        <span className="text-caption font-medium text-amber-300">Pengingat tugas</span>
         <span className="max-w-full truncate text-sm font-semibold">{due.task.title}</span>
         <div className="flex gap-2">
-          <button type="button" onClick={press(() => api.complete(due))} className="rounded-full bg-amber-300 px-3.5 py-1.5 text-[11px] font-semibold text-black transition-opacity hover:opacity-90 active:opacity-75">
+          <button type="button" onClick={press(() => api.complete(due))} className="rounded-full bg-amber-300 px-3.5 py-1.5 text-caption font-semibold text-black transition-opacity hover:opacity-90 active:opacity-75">
             Selesai
           </button>
-          <button type="button" onClick={press(() => api.snooze(due))} className="rounded-full bg-white/10 px-3 py-1.5 text-[11px] text-white/80 transition-colors hover:bg-white/20">
+          <button type="button" onClick={press(() => api.snooze(due))} className="rounded-full bg-white/10 px-3 py-1.5 text-caption text-white/80 transition-colors hover:bg-white/20">
             Tunda 10 mnt
           </button>
-          <button type="button" onClick={press(() => api.dismiss(due))} className="rounded-full px-2 py-1.5 text-[11px] text-white/50 transition-colors hover:text-white">
+          <button type="button" onClick={press(() => api.dismiss(due))} className="rounded-full px-2 py-1.5 text-caption text-white/50 transition-colors hover:text-white">
             Tutup
           </button>
         </div>
@@ -69,7 +69,7 @@ export default function TasksView({ api }: { api: TasksApi }) {
       </div>
 
       {visible.length === 0 ? (
-        <p className="py-2 text-center text-[11px] text-white/45">Tidak ada tugas hari ini</p>
+        <p className="py-2 text-center text-caption text-white/45">Tidak ada tugas hari ini</p>
       ) : (
         <ul className="flex flex-col gap-0.5">
           {visible.map(({ task, date, done, overdue }) => {
