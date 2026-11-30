@@ -130,10 +130,10 @@ fn handle_shortcut_action(app: &AppHandle, action: &str) {
             }
         }
         "openLauncher" => {
-    if let Err(error) = crate::launcher_window::open(app) {
-        eprintln!("[Shortcuts] Gagal membuka Launcher: {error}");
-    }
-}
+            if let Err(error) = crate::launcher_window::open(app) {
+                eprintln!("[Shortcuts] Gagal membuka Launcher: {error}");
+            }
+        }
         _ => {
             // Aksi lainnya akan dihubungkan ketika fitur terkait siap.
         }

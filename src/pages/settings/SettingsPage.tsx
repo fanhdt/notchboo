@@ -470,6 +470,19 @@ export default function SettingsPage() {
                   <Toggle label="Quick Shelf" checked={settings.features.quickShelf} onChange={(value) => updateFeature("quickShelf", value)} />
                 </SettingRow>
 
+                <SettingRow title="Quick Launcher" description="Cari dan jalankan aplikasi menggunakan Launcher.">
+                  <Toggle
+                    label="Quick Launcher"
+                    checked={settings.features.launcher.enabled}
+                    onChange={(value) =>
+                      updateFeature("launcher", {
+                        ...settings.features.launcher,
+                        enabled: value,
+                      })
+                    }
+                  />
+                </SettingRow>
+
                 <div className="mb-3 mt-7 border-b border-white/10 pb-2">
                   <h3 className="text-xs font-semibold uppercase tracking-wider text-white/55">Pomodoro</h3>
                 </div>

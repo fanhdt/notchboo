@@ -4,6 +4,10 @@ mod clipboard;
 mod clipboard_window;
 mod cursor_geometry;
 mod island;
+mod launcher_apps;
+mod launcher_icons;
+mod launcher_usage;
+mod launcher_window;
 mod lyrics;
 mod monitor;
 mod notifications;
@@ -12,7 +16,6 @@ mod settings_commands;
 mod settings_store;
 mod settings_window;
 mod shortcuts;
-mod launcher_window;
 
 // Bagian yang memakai API sistem punya satu berkas per platform;
 // bentuk publiknya sama.
@@ -156,6 +159,21 @@ pub fn run() {
             }
 
             // ============================================================
+            // Launcher Usage
+            // ============================================================
+
+            let launcher_usage_path = app
+                .path()
+                .app_data_dir()?
+                .join("launcher")
+                .join("usage.sqlite3");
+
+            let launcher_usage = launcher_usage::LauncherUsageState::open(launcher_usage_path)
+                .map_err(std::io::Error::other)?;
+
+            app.manage(launcher_usage);
+
+            // ============================================================
             // Platform setup
             // ============================================================
 
@@ -248,6 +266,11 @@ pub fn run() {
             clipboard::commands::clipboard_get_capture_paused,
             clipboard_window::clipboard_open_window,
             launcher_window::launcher_open_window,
+            launcher_apps::launcher_search_apps,
+            launcher_apps::launcher_refresh_apps,
+            launcher_apps::launcher_launch_app,
+            launcher_usage::launcher_usage_list,
+            launcher_usage::launcher_set_favorite,
         ]);
 
     let app = builder

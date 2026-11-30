@@ -1,8 +1,5 @@
-
 use tauri::window::Color;
-use tauri::{
-    AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
-};
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
 use crate::settings_store::SettingsStore;
 
@@ -14,9 +11,7 @@ const BACKGROUND: Color = Color(17, 17, 19, 255);
 
 /// Membuka Launcher jika fiturnya sudah diaktifkan.
 pub fn open(app: &AppHandle) -> Result<(), String> {
-    let settings = app
-        .state::<SettingsStore>()
-        .load_or_default()?;
+    let settings = app.state::<SettingsStore>().load_or_default()?;
 
     if !settings.features.launcher.enabled {
         return Err("Quick Launcher sedang dinonaktifkan.".to_string());
@@ -70,13 +65,8 @@ fn create(app: &AppHandle) -> Result<WebviewWindow, String> {
 }
 
 fn reveal(window: &WebviewWindow) -> Result<(), String> {
-    if window
-        .is_minimized()
-        .map_err(|error| error.to_string())?
-    {
-        window
-            .unminimize()
-            .map_err(|error| error.to_string())?;
+    if window.is_minimized().map_err(|error| error.to_string())? {
+        window.unminimize().map_err(|error| error.to_string())?;
     }
 
     window.show().map_err(|error| error.to_string())?;

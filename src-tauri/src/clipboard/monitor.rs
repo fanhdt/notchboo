@@ -326,7 +326,7 @@ mod windows_listener {
             } else {
                 let size = GlobalSize(handle as _);
 
-     if !(2..=MAX_CLIPBOARD_TEXT_BYTES + 2).contains(&size) {
+                if !(2..=MAX_CLIPBOARD_TEXT_BYTES + 2).contains(&size) {
                     None
                 } else {
                     let pointer = GlobalLock(handle as _) as *const u16;
