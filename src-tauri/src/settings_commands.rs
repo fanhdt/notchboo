@@ -151,15 +151,19 @@ pub(crate) fn apply_settings(
     }
 
     // 7. Sinkronisasi Notification Watcher setelah konfigurasi berhasil disimpan.
-    if previous.privacy.notification_access_enabled
-        != next.privacy.notification_access_enabled
-    {
-        if next.privacy.notification_access_enabled {
-            crate::notifications::start_notification_watcher(app);
-        } else {
-            crate::notifications::stop_notification_watcher();
-        }
+let previous_notifications_enabled = previous.privacy.notification_access_enabled
+    && previous.features.notifications.enabled;
+
+let next_notifications_enabled =
+    next.privacy.notification_access_enabled && next.features.notifications.enabled;
+
+if previous_notifications_enabled != next_notifications_enabled {
+    if next_notifications_enabled {
+        crate::notifications::start_notification_watcher(app);
+    } else {
+        crate::notifications::stop_notification_watcher();
     }
+}
 
     // 8. Semua proses berhasil.
     Ok(())

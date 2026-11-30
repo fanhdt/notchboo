@@ -71,15 +71,25 @@ mod windows_source {
     };
 
     use rusqlite::{Connection, params, types::ValueRef};
-    use tauri::{AppHandle, Emitter};
+   use tauri::{AppHandle, Emitter, Manager};
 
-    use super::{MESSAGE_EVENT, MessageNotice};
+use super::{MESSAGE_EVENT, MessageNotice};
+
+use crate::{
+    notification_center::{NewNotification, NotificationCenterState, now_ms},
+    settings_store::SettingsStore,
+};
 
     const POLL_INTERVAL: Duration = Duration::from_millis(1500);
     /// Setiap kegagalan beruntun menambah jeda sebesar satu `POLL_INTERVAL`, sampai batas ini (±60 detik).
     const MAX_BACKOFF_STEPS: u32 = 40;
     const MAX_BODY_CHARS: usize = 200;
     const MAX_SENDER_CHARS: usize = 60;
+
+    struct ParsedNotice {
+    message: MessageNotice,
+    stored: NewNotification,
+}
 
     static STOP_REQUESTED: AtomicBool = AtomicBool::new(false);
     static WATCHER_HANDLE: OnceLock<Mutex<Option<JoinHandle<()>>>> = OnceLock::new();
@@ -265,9 +275,9 @@ mod windows_source {
         /// Pembacaan pertama: hanya mengambil Id terbesar sebagai titik awal.
         Baseline(i64),
         New {
-            notices: Vec<MessageNotice>,
-            newest: i64,
-        },
+    notices: Vec<ParsedNotice>,
+    newest: i64,
+},
     }
 
     /// Menyalin database, membacanya, lalu menghapus salinannya. Salinan tidak dibiarkan di folder sementara.
@@ -361,13 +371,35 @@ mod windows_source {
                             last_id = Some(newest);
 
                             for notice in notices {
-                                if STOP_REQUESTED.load(Ordering::Acquire) {
-                                    break;
-                                }
+    if STOP_REQUESTED.load(Ordering::Acquire) {
+        break;
+    }
 
-                                // Gagal mengirim satu event bukan masalah fatal.
-                                let _ = app.emit(MESSAGE_EVENT, notice);
-                            }
+    // Ambil masa retensi dari konfigurasi aktif.
+    let retention_days = match app
+        .state::<SettingsStore>()
+        .load_or_default()
+    {
+        Ok(settings) => settings.privacy.retention_days,
+        Err(error) => {
+            eprintln!(
+                "notifikasi: gagal membaca pengaturan retensi: {error}"
+            );
+            Some(30)
+        }
+    };
+
+    // Simpan ke inbox. Kegagalan database tidak boleh mematikan
+    // event pesan yang sudah digunakan Island.
+    let center = app.state::<NotificationCenterState>();
+
+    if let Err(error) = center.add(&notice.stored, retention_days) {
+        eprintln!("notifikasi: gagal menyimpan ke inbox: {error}");
+    }
+
+    // Pertahankan kontrak event lama untuk Island.
+    let _ = app.emit(MESSAGE_EVENT, notice.message);
+}
                         }
                     }
 
@@ -389,9 +421,9 @@ mod windows_source {
 
     /// Notifikasi WhatsApp dengan Id di atas `after`, beserta Id terbesar yang terbaca.
     fn read_new(
-        connection: &Connection,
-        after: i64,
-    ) -> rusqlite::Result<(Vec<MessageNotice>, i64)> {
+    connection: &Connection,
+    after: i64,
+) -> rusqlite::Result<(Vec<ParsedNotice>, i64)> {
         let mut statement = connection.prepare(
             "SELECT n.Id, h.PrimaryId, n.Payload \
              FROM Notification n JOIN NotificationHandler h ON h.RecordId = n.HandlerId \
@@ -431,12 +463,27 @@ mod windows_source {
             };
 
             match parse_toast(&xml, source) {
-                Some(notice) => notices.push(notice),
-                None => eprintln!(
-                    "notifikasi: id {id} dari {} cocok tetapi teksnya tidak terbaca",
-                    source.name
-                ),
-            }
+    Some(notice) => {
+        let stored = NewNotification {
+            source_key: format!("windows_database:{id}"),
+            source: "windows_database".into(),
+            app_id: source.id.into(),
+            app_name: source.name.into(),
+            title: notice.sender.clone(),
+            body: notice.body.clone(),
+            received_at: now_ms(),
+        };
+
+        notices.push(ParsedNotice {
+            message: notice,
+            stored,
+        });
+    }
+    None => eprintln!(
+        "notifikasi: id {id} dari {} cocok tetapi teksnya tidak terbaca",
+        source.name
+    ),
+}
         }
 
         Ok((notices, newest))
@@ -679,14 +726,15 @@ mod windows_source {
                 )
                 .unwrap();
 
-            match read_snapshot(&source, &copy, Some(2)) {
-                Ok(Snapshot::New { notices, newest }) => {
-                    assert_eq!(newest, 3);
-                    assert_eq!(notices.len(), 1);
-                    assert_eq!(notices[0].sender, "Budi");
-                }
-                _ => panic!("harus membaca satu notifikasi baru"),
-            }
+           match read_snapshot(&source, &copy, Some(2)) {
+    Ok(Snapshot::New { notices, newest }) => {
+        assert_eq!(newest, 3);
+        assert_eq!(notices.len(), 1);
+        assert_eq!(notices[0].message.sender, "Budi");
+        assert_eq!(notices[0].message.body, "Halo");
+    }
+    _ => panic!("harus membaca satu notifikasi baru"),
+}
 
             assert!(!copy.exists(), "salinan harus dihapus");
 
