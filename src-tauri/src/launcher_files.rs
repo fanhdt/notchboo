@@ -1,8 +1,7 @@
-
 use serde::Serialize;
 use std::{
     collections::VecDeque,
-    path::{PathBuf},
+    path::PathBuf,
     process::Command,
     sync::{Mutex, OnceLock, RwLock},
 };
@@ -97,9 +96,7 @@ fn scan_files() -> Result<Vec<LauncherFile>, String> {
         }
     }
 
-    results.sort_by(|a, b| {
-        a.name.to_lowercase().cmp(&b.name.to_lowercase())
-    });
+    results.sort_by_key(|a| a.name.to_lowercase());
 
     Ok(results)
 }
@@ -160,7 +157,9 @@ fn search_rank(name: &str, query: &str) -> Option<usize> {
     let name_words: Vec<&str> = name.split_whitespace().collect();
 
     if query_words.iter().all(|word| {
-        name_words.iter().any(|name_word| name_word.starts_with(word))
+        name_words
+            .iter()
+            .any(|name_word| name_word.starts_with(word))
     }) {
         return Some(2);
     }
@@ -173,11 +172,12 @@ fn search_rank(name: &str, query: &str) -> Option<usize> {
 }
 
 fn filter_files(files: &[LauncherFile], query: &str) -> Vec<LauncherFile> {
+    if query.trim().chars().count() < 2 {
+        return Vec::new();
+    }
     let mut matches: Vec<_> = files
         .iter()
-        .filter_map(|file| {
-            search_rank(&file.name, query).map(|rank| (rank, file))
-        })
+        .filter_map(|file| search_rank(&file.name, query).map(|rank| (rank, file)))
         .collect();
 
     matches.sort_by(|(rank_a, file_a), (rank_b, file_b)| {
@@ -194,9 +194,7 @@ fn filter_files(files: &[LauncherFile], query: &str) -> Vec<LauncherFile> {
 }
 
 #[tauri::command]
-pub async fn launcher_search_files(
-    query: String,
-) -> Result<Vec<LauncherFile>, String> {
+pub async fn launcher_search_files(query: String) -> Result<Vec<LauncherFile>, String> {
     let query = query.trim().to_string();
 
     if query.chars().count() < 2 {
@@ -213,11 +211,9 @@ pub async fn launcher_search_files(
 
 #[tauri::command]
 pub async fn launcher_refresh_files() -> Result<usize, String> {
-    tauri::async_runtime::spawn_blocking(|| {
-        Ok(get_files(true)?.len())
-    })
-    .await
-    .map_err(|error| format!("Launcher file refresh gagal: {error}"))?
+    tauri::async_runtime::spawn_blocking(|| Ok(get_files(true)?.len()))
+        .await
+        .map_err(|error| format!("Launcher file refresh gagal: {error}"))?
 }
 
 #[tauri::command]

@@ -1,4 +1,3 @@
-
 #[cfg(windows)]
 use std::{
     collections::HashMap,
@@ -8,10 +7,10 @@ use std::{
 };
 
 #[cfg(windows)]
-use base64::{engine::general_purpose::STANDARD, Engine};
+use base64::{Engine, engine::general_purpose::STANDARD};
 
 #[cfg(windows)]
-use image::{codecs::png::PngEncoder, ExtendedColorType, ImageEncoder};
+use image::{ExtendedColorType, ImageEncoder, codecs::png::PngEncoder};
 
 #[cfg(windows)]
 use windows_sys::Win32::{
@@ -25,7 +24,7 @@ use windows_sys::Win32::{
             SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON, SHGFI_PIDL, SHGetFileInfoW,
             SHParseDisplayName,
         },
-        WindowsAndMessaging::{DestroyIcon, DrawIconEx, DI_NORMAL},
+        WindowsAndMessaging::{DI_NORMAL, DestroyIcon, DrawIconEx},
     },
 };
 
@@ -45,10 +44,10 @@ fn icon_cache() -> &'static Mutex<HashMap<String, Option<String>>> {
 
 #[cfg(windows)]
 fn cached_icon(key: &str, extract: impl FnOnce() -> Option<String>) -> Option<String> {
-    if let Ok(cache) = icon_cache().lock() {
-        if let Some(icon) = cache.get(key) {
-            return icon.clone();
-        }
+    if let Ok(cache) = icon_cache().lock()
+        && let Some(icon) = cache.get(key)
+    {
+        return icon.clone();
     }
 
     let icon = extract();
@@ -125,14 +124,7 @@ fn icon_handle_to_data_url(
 
         let mut bits = null_mut();
 
-        let bitmap = CreateDIBSection(
-            dc,
-            &bitmap_info,
-            DIB_RGB_COLORS,
-            &mut bits,
-            null_mut(),
-            0,
-        );
+        let bitmap = CreateDIBSection(dc, &bitmap_info, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
 
         if bitmap.is_null() || bits.is_null() {
             if !bitmap.is_null() {
@@ -172,11 +164,7 @@ fn icon_handle_to_data_url(
         let mut pixels = vec![0u8; ICON_BYTE_COUNT];
 
         if drawn != 0 {
-            std::ptr::copy_nonoverlapping(
-                bits.cast::<u8>(),
-                pixels.as_mut_ptr(),
-                ICON_BYTE_COUNT,
-            );
+            std::ptr::copy_nonoverlapping(bits.cast::<u8>(), pixels.as_mut_ptr(), ICON_BYTE_COUNT);
         }
 
         DeleteObject(bitmap);
@@ -188,13 +176,13 @@ fn icon_handle_to_data_url(
         }
 
         // DIB menggunakan BGRA, sedangkan PNG membutuhkan RGBA.
-        for pixel in pixels.chunks_exact_mut(4) {
+        for pixel in pixels.as_chunks_mut::<4>().0 {
             pixel.swap(0, 2);
         }
 
         // Fallback untuk ikon lama tanpa informasi alpha.
-        if pixels.chunks_exact(4).all(|pixel| pixel[3] == 0) {
-            for pixel in pixels.chunks_exact_mut(4) {
+        if pixels.as_chunks::<4>().0.iter().all(|pixel| pixel[3] == 0) {
+            for pixel in pixels.as_chunks_mut::<4>().0 {
                 pixel[3] = 255;
             }
         }
@@ -266,10 +254,11 @@ pub fn extract_appsfolder_icon_data_url(app_id: &str) -> Option<String> {
 
                 CoTaskMemFree(pidl.cast());
 
-                if result != 0 && !file_info.hIcon.is_null() {
-                    if let Some(icon) = icon_handle_to_data_url(file_info.hIcon) {
-                        return Some(icon);
-                    }
+                if result != 0
+                    && !file_info.hIcon.is_null()
+                    && let Some(icon) = icon_handle_to_data_url(file_info.hIcon)
+                {
+                    return Some(icon);
                 }
             }
         }

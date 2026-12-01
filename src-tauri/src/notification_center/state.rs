@@ -33,10 +33,7 @@ impl NotificationCenterState {
         self.lock()?.add(item, retention_days)
     }
 
-    pub fn list(
-        &self,
-        filter: &NotificationFilter,
-    ) -> Result<Vec<NotificationItem>, String> {
+    pub fn list(&self, filter: &NotificationFilter) -> Result<Vec<NotificationItem>, String> {
         self.lock()?.list(filter)
     }
 

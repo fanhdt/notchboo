@@ -1,4 +1,3 @@
-
 use serde::Serialize;
 use std::{
     path::PathBuf,
@@ -7,7 +6,7 @@ use std::{
 };
 
 #[cfg(windows)]
-use base64::{engine::general_purpose::STANDARD, Engine as _};
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
@@ -97,9 +96,7 @@ fn scan_apps() -> Result<Vec<LauncherApp>, String> {
         ])
         .creation_flags(0x08000000)
         .output()
-        .map_err(|error| {
-            format!("Gagal mengambil daftar aplikasi Windows: {error}")
-        })?;
+        .map_err(|error| format!("Gagal mengambil daftar aplikasi Windows: {error}"))?;
 
     if !output.status.success() {
         let reason = String::from_utf8_lossy(&output.stderr);
@@ -114,9 +111,7 @@ fn scan_apps() -> Result<Vec<LauncherApp>, String> {
     let mut apps = Vec::new();
 
     for line in output.lines() {
-        let Some((encoded_name, encoded_id)) =
-            line.trim().split_once('|')
-        else {
+        let Some((encoded_name, encoded_id)) = line.trim().split_once('|') else {
             continue;
         };
 
@@ -139,10 +134,7 @@ fn scan_apps() -> Result<Vec<LauncherApp>, String> {
         let name = name.trim();
         let app_id = app_id.trim();
 
-        if name.is_empty()
-            || app_id.is_empty()
-            || is_excluded_app(name)
-        {
+        if name.is_empty() || app_id.is_empty() || is_excluded_app(name) {
             continue;
         }
 
@@ -153,15 +145,9 @@ fn scan_apps() -> Result<Vec<LauncherApp>, String> {
         });
     }
 
-    apps.sort_by(|a, b| {
-        a.name
-            .to_lowercase()
-            .cmp(&b.name.to_lowercase())
-    });
+    apps.sort_by_key(|a| a.name.to_lowercase());
 
-    apps.dedup_by(|a, b| {
-        a.id.eq_ignore_ascii_case(&b.id)
-    });
+    apps.dedup_by(|a, b| a.id.eq_ignore_ascii_case(&b.id));
 
     Ok(apps)
 }
@@ -178,9 +164,7 @@ fn get_apps(refresh: bool) -> Result<Vec<LauncherApp>, String> {
     if !refresh {
         let cached = catalog()
             .read()
-            .map_err(|_| {
-                "Application catalog sedang tidak tersedia.".to_string()
-            })?;
+            .map_err(|_| "Application catalog sedang tidak tersedia.".to_string())?;
 
         if !cached.is_empty() {
             return Ok(cached.clone());
@@ -189,18 +173,14 @@ fn get_apps(refresh: bool) -> Result<Vec<LauncherApp>, String> {
 
     let _scan_guard = APP_SCAN_LOCK
         .lock()
-        .map_err(|_| {
-            "Proses pemindaian aplikasi sedang tidak tersedia.".to_string()
-        })?;
+        .map_err(|_| "Proses pemindaian aplikasi sedang tidak tersedia.".to_string())?;
 
     // Periksa ulang setelah memperoleh lock agar tidak melakukan
     // scan dua kali jika request lain sudah menyelesaikannya.
     if !refresh {
         let cached = catalog()
             .read()
-            .map_err(|_| {
-                "Application catalog sedang tidak tersedia.".to_string()
-            })?;
+            .map_err(|_| "Application catalog sedang tidak tersedia.".to_string())?;
 
         if !cached.is_empty() {
             return Ok(cached.clone());
@@ -212,9 +192,7 @@ fn get_apps(refresh: bool) -> Result<Vec<LauncherApp>, String> {
 
     let mut cached = catalog()
         .write()
-        .map_err(|_| {
-            "Application catalog sedang tidak tersedia.".to_string()
-        })?;
+        .map_err(|_| "Application catalog sedang tidak tersedia.".to_string())?;
 
     *cached = scanned.clone();
 
@@ -226,9 +204,7 @@ pub(crate) fn resolve_app(app_id: &str) -> Result<LauncherApp, String> {
 
     apps.into_iter()
         .find(|app| app.id.eq_ignore_ascii_case(app_id))
-        .ok_or_else(|| {
-            "Aplikasi tidak ditemukan di katalog launcher.".to_string()
-        })
+        .ok_or_else(|| "Aplikasi tidak ditemukan di katalog launcher.".to_string())
 }
 
 fn search_rank(name: &str, query: &str) -> Option<usize> {
@@ -271,27 +247,16 @@ fn search_rank(name: &str, query: &str) -> Option<usize> {
     None
 }
 
-fn filter_apps(
-    apps: &[LauncherApp],
-    query: &str,
-    limit: usize,
-) -> Vec<LauncherApp> {
+fn filter_apps(apps: &[LauncherApp], query: &str, limit: usize) -> Vec<LauncherApp> {
     let mut matches: Vec<_> = apps
         .iter()
-        .filter_map(|app| {
-            search_rank(&app.name, query).map(|rank| (rank, app))
-        })
+        .filter_map(|app| search_rank(&app.name, query).map(|rank| (rank, app)))
         .collect();
 
     matches.sort_by(|(rank_a, app_a), (rank_b, app_b)| {
         rank_a
             .cmp(rank_b)
-            .then_with(|| {
-                app_a
-                    .name
-                    .to_lowercase()
-                    .cmp(&app_b.name.to_lowercase())
-            })
+            .then_with(|| app_a.name.to_lowercase().cmp(&app_b.name.to_lowercase()))
     });
 
     matches
@@ -309,56 +274,36 @@ pub async fn launcher_search_apps(
     tauri::async_runtime::spawn_blocking(move || {
         let apps = get_apps(false)?;
 
-        Ok(filter_apps(
-            &apps,
-            &query,
-            limit.unwrap_or(30),
-        ))
+        Ok(filter_apps(&apps, &query, limit.unwrap_or(30)))
     })
     .await
-    .map_err(|error| {
-        format!("Launcher search task gagal: {error}")
-    })?
+    .map_err(|error| format!("Launcher search task gagal: {error}"))?
 }
 
 #[tauri::command]
 pub async fn launcher_refresh_apps() -> Result<usize, String> {
-    tauri::async_runtime::spawn_blocking(|| {
-        Ok(get_apps(true)?.len())
-    })
-    .await
-    .map_err(|error| {
-        format!("Launcher refresh task gagal: {error}")
-    })?
+    tauri::async_runtime::spawn_blocking(|| Ok(get_apps(true)?.len()))
+        .await
+        .map_err(|error| format!("Launcher refresh task gagal: {error}"))?
 }
 
 /// Mengambil icon hanya untuk aplikasi yang sedang dibutuhkan UI.
 /// Maksimal 40 icon per request untuk menghindari pekerjaan berlebihan.
 #[tauri::command]
-pub async fn launcher_load_app_icons(
-    app_ids: Vec<String>,
-) -> Result<Vec<LauncherApp>, String> {
+pub async fn launcher_load_app_icons(app_ids: Vec<String>) -> Result<Vec<LauncherApp>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let apps = get_apps(false)?;
         let mut results = Vec::new();
 
         for app_id in app_ids.into_iter().take(40) {
-            let Some(app) = apps
-                .iter()
-                .find(|app| {
-                    app.id.eq_ignore_ascii_case(&app_id)
-                })
-            else {
+            let Some(app) = apps.iter().find(|app| app.id.eq_ignore_ascii_case(&app_id)) else {
                 continue;
             };
 
             let mut app = app.clone();
 
             if let Some(raw_id) = app.id.strip_prefix(APP_ID_PREFIX) {
-                app.icon =
-                    crate::launcher_icons::extract_appsfolder_icon_data_url(
-                        raw_id,
-                    );
+                app.icon = crate::launcher_icons::extract_appsfolder_icon_data_url(raw_id);
             }
 
             results.push(app);
@@ -369,9 +314,7 @@ pub async fn launcher_load_app_icons(
             for result in &results {
                 if let Some(existing) = cached
                     .iter_mut()
-                    .find(|item| {
-                        item.id.eq_ignore_ascii_case(&result.id)
-                    })
+                    .find(|item| item.id.eq_ignore_ascii_case(&result.id))
                 {
                     existing.icon = result.icon.clone();
                 }
@@ -381,9 +324,7 @@ pub async fn launcher_load_app_icons(
         Ok(results)
     })
     .await
-    .map_err(|error| {
-        format!("Launcher icon task gagal: {error}")
-    })?
+    .map_err(|error| format!("Launcher icon task gagal: {error}"))?
 }
 
 #[tauri::command]
@@ -398,14 +339,10 @@ pub fn launcher_launch_app(
         let raw_app_id = app
             .id
             .strip_prefix(APP_ID_PREFIX)
-            .ok_or_else(|| {
-                "Identitas aplikasi Windows tidak valid.".to_string()
-            })?;
+            .ok_or_else(|| "Identitas aplikasi Windows tidak valid.".to_string())?;
 
         if raw_app_id.contains(['\r', '\n', '\0']) {
-            return Err(
-                "Identitas aplikasi Windows tidak valid.".to_string()
-            );
+            return Err("Identitas aplikasi Windows tidak valid.".to_string());
         }
 
         let explorer = std::env::var_os("WINDIR")
@@ -419,16 +356,10 @@ pub fn launcher_launch_app(
             .arg(target)
             .creation_flags(0x08000000)
             .spawn()
-            .map_err(|error| {
-                format!("Gagal menjalankan aplikasi: {error}")
-            })?;
+            .map_err(|error| format!("Gagal menjalankan aplikasi: {error}"))?;
 
-        if let Err(error) =
-            usage.record_launch(&app.id, &app.name)
-        {
-            eprintln!(
-                "Gagal mencatat penggunaan launcher: {error}"
-            );
+        if let Err(error) = usage.record_launch(&app.id, &app.name) {
+            eprintln!("Gagal mencatat penggunaan launcher: {error}");
         }
 
         Ok(())
@@ -439,10 +370,7 @@ pub fn launcher_launch_app(
         let _ = app_id;
         let _ = usage;
 
-        Err(
-            "Launcher aplikasi saat ini hanya tersedia di Windows."
-                .to_string(),
-        )
+        Err("Launcher aplikasi saat ini hanya tersedia di Windows.".to_string())
     }
 }
 
@@ -460,10 +388,7 @@ mod tests {
 
     #[test]
     fn search_is_case_insensitive() {
-        let apps = vec![
-            app("Visual Studio Code"),
-            app("Notepad"),
-        ];
+        let apps = vec![app("Visual Studio Code"), app("Notepad")];
 
         let results = filter_apps(&apps, "visual", 30);
 
@@ -473,10 +398,7 @@ mod tests {
 
     #[test]
     fn exact_matches_are_ranked_first() {
-        let apps = vec![
-            app("Visual Studio Code"),
-            app("Code"),
-        ];
+        let apps = vec![app("Visual Studio Code"), app("Code")];
 
         let results = filter_apps(&apps, "code", 30);
 
@@ -485,10 +407,7 @@ mod tests {
 
     #[test]
     fn prefix_matches_are_ranked_first() {
-        let apps = vec![
-            app("Visual Studio Code"),
-            app("Code Editor"),
-        ];
+        let apps = vec![app("Visual Studio Code"), app("Code Editor")];
 
         let results = filter_apps(&apps, "code", 30);
 
@@ -511,10 +430,7 @@ mod tests {
 
     #[test]
     fn search_trims_whitespace() {
-        let apps = vec![
-            app("Visual Studio Code"),
-            app("Notepad"),
-        ];
+        let apps = vec![app("Visual Studio Code"), app("Notepad")];
 
         let results = filter_apps(&apps, "  visual  ", 30);
 
@@ -524,11 +440,7 @@ mod tests {
 
     #[test]
     fn result_limit_is_respected() {
-        let apps = vec![
-            app("Alpha"),
-            app("Beta"),
-            app("Gamma"),
-        ];
+        let apps = vec![app("Alpha"), app("Beta"), app("Gamma")];
 
         let results = filter_apps(&apps, "", 2);
 
@@ -537,10 +449,7 @@ mod tests {
 
     #[test]
     fn zero_limit_is_clamped_to_one() {
-        let apps = vec![
-            app("Alpha"),
-            app("Beta"),
-        ];
+        let apps = vec![app("Alpha"), app("Beta")];
 
         let results = filter_apps(&apps, "", 0);
 

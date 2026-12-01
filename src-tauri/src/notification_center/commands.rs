@@ -38,9 +38,7 @@ pub fn notification_center_delete(
 }
 
 #[tauri::command(async)]
-pub fn notification_center_clear(
-    state: State<'_, NotificationCenterState>,
-) -> Result<(), String> {
+pub fn notification_center_clear(state: State<'_, NotificationCenterState>) -> Result<(), String> {
     state.clear()
 }
 

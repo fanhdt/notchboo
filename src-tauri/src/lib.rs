@@ -5,21 +5,20 @@ mod clipboard_window;
 mod cursor_geometry;
 mod island;
 mod launcher_apps;
+mod launcher_files;
 mod launcher_icons;
 mod launcher_usage;
 mod launcher_window;
 mod lyrics;
 mod monitor;
+mod notification_center;
 mod notifications;
 mod settings;
 mod settings_commands;
 mod settings_store;
 mod settings_window;
 mod shortcuts;
-mod launcher_files;
-mod notification_center;
-// Bagian yang memakai API sistem punya satu berkas per platform;
-// bentuk publiknya sama.
+
 #[cfg(windows)]
 mod foreground;
 #[cfg(target_os = "macos")]
@@ -174,22 +173,21 @@ pub fn run() {
 
             app.manage(launcher_usage);
 
-
             // ============================================================
-// Notification Center
-// ============================================================
+            // Notification Center
+            // ============================================================
 
-let notification_center_path = app
-    .path()
-    .app_data_dir()?
-    .join("notifications")
-    .join("inbox.sqlite3");
+            let notification_center_path = app
+                .path()
+                .app_data_dir()?
+                .join("notifications")
+                .join("inbox.sqlite3");
 
-let notification_center =
-    notification_center::NotificationCenterState::open(notification_center_path)
-        .map_err(std::io::Error::other)?;
+            let notification_center =
+                notification_center::NotificationCenterState::open(notification_center_path)
+                    .map_err(std::io::Error::other)?;
 
-app.manage(notification_center);
+            app.manage(notification_center);
 
             // ============================================================
             // Platform setup
@@ -224,14 +222,14 @@ app.manage(notification_center);
                 eprintln!("Gagal membuat ikon tray: {error}");
             }
 
-           media::start_media_watcher(app.handle());
-monitor::start_monitor(app.handle());
+            media::start_media_watcher(app.handle());
+            monitor::start_monitor(app.handle());
 
-if settings.privacy.notification_access_enabled
-    && settings.features.notifications.enabled
-{
-    notifications::start_notification_watcher(app.handle());
-}
+            if settings.privacy.notification_access_enabled
+                && settings.features.notifications.enabled
+            {
+                notifications::start_notification_watcher(app.handle());
+            }
 
             // ============================================================
             // Quick Shelf
@@ -300,14 +298,13 @@ if settings.privacy.notification_access_enabled
             launcher_files::launcher_open_file,
             launcher_usage::launcher_command_history_record,
             launcher_usage::launcher_command_history_list,
-
             // Notification Center
-notification_center::commands::notification_center_list,
-notification_center::commands::notification_center_mark_read,
-notification_center::commands::notification_center_mark_all_read,
-notification_center::commands::notification_center_delete,
-notification_center::commands::notification_center_clear,
-notification_center::commands::notification_center_unread_count,
+            notification_center::commands::notification_center_list,
+            notification_center::commands::notification_center_mark_read,
+            notification_center::commands::notification_center_mark_all_read,
+            notification_center::commands::notification_center_delete,
+            notification_center::commands::notification_center_clear,
+            notification_center::commands::notification_center_unread_count,
         ]);
 
     let app = builder

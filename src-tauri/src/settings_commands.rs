@@ -108,9 +108,7 @@ pub(crate) fn apply_settings(
     }
 
     // 5. Terapkan perubahan autostart.
-    if autostart_changed
-        && let Err(error) = autostart::set_enabled(app, next_autostart)
-    {
+    if autostart_changed && let Err(error) = autostart::set_enabled(app, next_autostart) {
         if shortcuts_changed
             && let Err(rollback_error) =
                 shortcuts::replace_shortcuts(app, &next.shortcuts, &previous.shortcuts)
@@ -151,19 +149,19 @@ pub(crate) fn apply_settings(
     }
 
     // 7. Sinkronisasi Notification Watcher setelah konfigurasi berhasil disimpan.
-let previous_notifications_enabled = previous.privacy.notification_access_enabled
-    && previous.features.notifications.enabled;
+    let previous_notifications_enabled =
+        previous.privacy.notification_access_enabled && previous.features.notifications.enabled;
 
-let next_notifications_enabled =
-    next.privacy.notification_access_enabled && next.features.notifications.enabled;
+    let next_notifications_enabled =
+        next.privacy.notification_access_enabled && next.features.notifications.enabled;
 
-if previous_notifications_enabled != next_notifications_enabled {
-    if next_notifications_enabled {
-        crate::notifications::start_notification_watcher(app);
-    } else {
-        crate::notifications::stop_notification_watcher();
+    if previous_notifications_enabled != next_notifications_enabled {
+        if next_notifications_enabled {
+            crate::notifications::start_notification_watcher(app);
+        } else {
+            crate::notifications::stop_notification_watcher();
+        }
     }
-}
 
     // 8. Semua proses berhasil.
     Ok(())

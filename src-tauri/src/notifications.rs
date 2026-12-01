@@ -71,14 +71,14 @@ mod windows_source {
     };
 
     use rusqlite::{Connection, params, types::ValueRef};
-   use tauri::{AppHandle, Emitter, Manager};
+    use tauri::{AppHandle, Emitter, Manager};
 
-use super::{MESSAGE_EVENT, MessageNotice};
+    use super::{MESSAGE_EVENT, MessageNotice};
 
-use crate::{
-    notification_center::{NewNotification, NotificationCenterState, now_ms},
-    settings_store::SettingsStore,
-};
+    use crate::{
+        notification_center::{NewNotification, NotificationCenterState, now_ms},
+        settings_store::SettingsStore,
+    };
 
     const POLL_INTERVAL: Duration = Duration::from_millis(1500);
     /// Setiap kegagalan beruntun menambah jeda sebesar satu `POLL_INTERVAL`, sampai batas ini (±60 detik).
@@ -87,9 +87,9 @@ use crate::{
     const MAX_SENDER_CHARS: usize = 60;
 
     struct ParsedNotice {
-    message: MessageNotice,
-    stored: NewNotification,
-}
+        message: MessageNotice,
+        stored: NewNotification,
+    }
 
     static STOP_REQUESTED: AtomicBool = AtomicBool::new(false);
     static WATCHER_HANDLE: OnceLock<Mutex<Option<JoinHandle<()>>>> = OnceLock::new();
@@ -107,14 +107,14 @@ use crate::{
         Source {
             id: "whatsapp",
             name: "WhatsApp",
-            app_ids: &["whatsapp"],
-            origins: &["web.whatsapp.com"],
+            app_ids: &["whatsapp", "com.whatsapp"],
+            origins: &["web.whatsapp.com", "whatsapp.com"],
         },
         Source {
             id: "instagram",
             name: "Instagram",
-            app_ids: &["instagram"],
-            origins: &["instagram.com"],
+            app_ids: &["instagram", "com.instagram", "facebook.instagram", "burbn"],
+            origins: &["instagram.com", "www.instagram.com", "l.instagram.com"],
         },
     ];
 
@@ -122,14 +122,18 @@ use crate::{
         let app_id = app_id.to_lowercase();
         let xml = xml.to_lowercase();
 
-        SOURCES
+        // Prioritaskan identitas aplikasi desktop.
+        if let Some(source) = SOURCES
             .iter()
             .find(|source| source.app_ids.iter().any(|id| app_id.contains(id)))
-            .or_else(|| {
-                SOURCES
-                    .iter()
-                    .find(|source| source.origins.iter().any(|origin| xml.contains(origin)))
-            })
+        {
+            return Some(source);
+        }
+
+        // Jika pengirimnya browser, identifikasi dari domain situs.
+        SOURCES
+            .iter()
+            .find(|source| source.origins.iter().any(|origin| xml.contains(origin)))
     }
 
     const DB_FILES: [&str; 3] = ["wpndatabase.db", "wpndatabase.db-wal", "wpndatabase.db-shm"];
@@ -275,9 +279,9 @@ use crate::{
         /// Pembacaan pertama: hanya mengambil Id terbesar sebagai titik awal.
         Baseline(i64),
         New {
-    notices: Vec<ParsedNotice>,
-    newest: i64,
-},
+            notices: Vec<ParsedNotice>,
+            newest: i64,
+        },
     }
 
     /// Menyalin database, membacanya, lalu menghapus salinannya. Salinan tidak dibiarkan di folder sementara.
@@ -371,35 +375,35 @@ use crate::{
                             last_id = Some(newest);
 
                             for notice in notices {
-    if STOP_REQUESTED.load(Ordering::Acquire) {
-        break;
-    }
+                                if STOP_REQUESTED.load(Ordering::Acquire) {
+                                    break;
+                                }
 
-    // Ambil masa retensi dari konfigurasi aktif.
-    let retention_days = match app
-        .state::<SettingsStore>()
-        .load_or_default()
-    {
-        Ok(settings) => settings.privacy.retention_days,
-        Err(error) => {
-            eprintln!(
-                "notifikasi: gagal membaca pengaturan retensi: {error}"
-            );
-            Some(30)
-        }
-    };
+                                // Ambil masa retensi dari konfigurasi aktif.
+                                let retention_days = match app
+                                    .state::<SettingsStore>()
+                                    .load_or_default()
+                                {
+                                    Ok(settings) => settings.privacy.retention_days,
+                                    Err(error) => {
+                                        eprintln!(
+                                            "notifikasi: gagal membaca pengaturan retensi: {error}"
+                                        );
+                                        Some(30)
+                                    }
+                                };
 
-    // Simpan ke inbox. Kegagalan database tidak boleh mematikan
-    // event pesan yang sudah digunakan Island.
-    let center = app.state::<NotificationCenterState>();
+                                // Simpan ke inbox. Kegagalan database tidak boleh mematikan
+                                // event pesan yang sudah digunakan Island.
+                                let center = app.state::<NotificationCenterState>();
 
-    if let Err(error) = center.add(&notice.stored, retention_days) {
-        eprintln!("notifikasi: gagal menyimpan ke inbox: {error}");
-    }
+                                if let Err(error) = center.add(&notice.stored, retention_days) {
+                                    eprintln!("notifikasi: gagal menyimpan ke inbox: {error}");
+                                }
 
-    // Pertahankan kontrak event lama untuk Island.
-    let _ = app.emit(MESSAGE_EVENT, notice.message);
-}
+                                // Pertahankan kontrak event lama untuk Island.
+                                let _ = app.emit(MESSAGE_EVENT, notice.message);
+                            }
                         }
                     }
 
@@ -420,10 +424,7 @@ use crate::{
     }
 
     /// Notifikasi WhatsApp dengan Id di atas `after`, beserta Id terbesar yang terbaca.
-    fn read_new(
-    connection: &Connection,
-    after: i64,
-) -> rusqlite::Result<(Vec<ParsedNotice>, i64)> {
+    fn read_new(connection: &Connection, after: i64) -> rusqlite::Result<(Vec<ParsedNotice>, i64)> {
         let mut statement = connection.prepare(
             "SELECT n.Id, h.PrimaryId, n.Payload \
              FROM Notification n JOIN NotificationHandler h ON h.RecordId = n.HandlerId \
@@ -463,27 +464,27 @@ use crate::{
             };
 
             match parse_toast(&xml, source) {
-    Some(notice) => {
-        let stored = NewNotification {
-            source_key: format!("windows_database:{id}"),
-            source: "windows_database".into(),
-            app_id: source.id.into(),
-            app_name: source.name.into(),
-            title: notice.sender.clone(),
-            body: notice.body.clone(),
-            received_at: now_ms(),
-        };
+                Some(notice) => {
+                    let stored = NewNotification {
+                        source_key: format!("windows_database:{id}"),
+                        source: "windows_database".into(),
+                        app_id: source.id.into(),
+                        app_name: source.name.into(),
+                        title: notice.sender.clone(),
+                        body: notice.body.clone(),
+                        received_at: now_ms(),
+                    };
 
-        notices.push(ParsedNotice {
-            message: notice,
-            stored,
-        });
-    }
-    None => eprintln!(
-        "notifikasi: id {id} dari {} cocok tetapi teksnya tidak terbaca",
-        source.name
-    ),
-}
+                    notices.push(ParsedNotice {
+                        message: notice,
+                        stored,
+                    });
+                }
+                None => eprintln!(
+                    "notifikasi: id {id} dari {} cocok tetapi teksnya tidak terbaca",
+                    source.name
+                ),
+            }
         }
 
         Ok((notices, newest))
@@ -641,21 +642,41 @@ use crate::{
 
         #[test]
         fn recognises_apps_by_name_or_by_website() {
+            // WhatsApp Desktop
             assert_eq!(
                 find_source("5319275A.WhatsAppDesktop_x!App", "").map(|s| s.id),
                 Some("whatsapp")
             );
 
+            // WhatsApp Web
+            assert_eq!(
+                find_source("Chrome", "<text>web.whatsapp.com</text>").map(|s| s.id),
+                Some("whatsapp")
+            );
+
+            // Instagram App
+            assert_eq!(
+                find_source("Facebook.Instagram_8wekyb3d8bbwe!App", "").map(|s| s.id),
+                Some("instagram")
+            );
+
+            assert_eq!(
+                find_source("com.instagram.android", "").map(|s| s.id),
+                Some("instagram")
+            );
+
+            // Instagram Web
             assert_eq!(
                 find_source("Chrome", "<text>www.instagram.com</text>").map(|s| s.id),
                 Some("instagram")
             );
 
             assert_eq!(
-                find_source("Chrome", "<text>web.whatsapp.com</text>").map(|s| s.id),
-                Some("whatsapp")
+                find_source("Microsoft Edge", "<text>instagram.com</text>").map(|s| s.id),
+                Some("instagram")
             );
 
+            // Sumber yang tidak dikenal harus diabaikan.
             assert!(find_source("Chrome", "<text>example.com</text>").is_none());
         }
 
@@ -726,15 +747,15 @@ use crate::{
                 )
                 .unwrap();
 
-           match read_snapshot(&source, &copy, Some(2)) {
-    Ok(Snapshot::New { notices, newest }) => {
-        assert_eq!(newest, 3);
-        assert_eq!(notices.len(), 1);
-        assert_eq!(notices[0].message.sender, "Budi");
-        assert_eq!(notices[0].message.body, "Halo");
-    }
-    _ => panic!("harus membaca satu notifikasi baru"),
-}
+            match read_snapshot(&source, &copy, Some(2)) {
+                Ok(Snapshot::New { notices, newest }) => {
+                    assert_eq!(newest, 3);
+                    assert_eq!(notices.len(), 1);
+                    assert_eq!(notices[0].message.sender, "Budi");
+                    assert_eq!(notices[0].message.body, "Halo");
+                }
+                _ => panic!("harus membaca satu notifikasi baru"),
+            }
 
             assert!(!copy.exists(), "salinan harus dihapus");
 

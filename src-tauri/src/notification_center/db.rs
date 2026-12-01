@@ -106,9 +106,7 @@ impl NotificationDb {
             .map_err(|error| format!("Tidak bisa menyimpan notifikasi: {error}"))?;
 
         if let Some(days) = retention_days {
-            let cutoff = now_ms().saturating_sub(
-                i64::from(days) * 24 * 60 * 60 * 1000,
-            );
+            let cutoff = now_ms().saturating_sub(i64::from(days) * 24 * 60 * 60 * 1000);
 
             transaction
                 .execute(
@@ -139,10 +137,7 @@ impl NotificationDb {
         saved.ok_or_else(|| "Notifikasi tidak ditemukan setelah disimpan.".into())
     }
 
-    pub fn list(
-        &self,
-        filter: &NotificationFilter,
-    ) -> Result<Vec<NotificationItem>, String> {
+    pub fn list(&self, filter: &NotificationFilter) -> Result<Vec<NotificationItem>, String> {
         let query = filter
             .query
             .as_deref()
@@ -176,12 +171,7 @@ impl NotificationDb {
 
         let rows = statement
             .query_map(
-                params![
-                    query,
-                    app_id,
-                    filter.unread_only,
-                    filter.normalized_limit()
-                ],
+                params![query, app_id, filter.unread_only, filter.normalized_limit()],
                 Self::map_item,
             )
             .map_err(|error| format!("Tidak bisa mengambil notifikasi: {error}"))?;
@@ -208,10 +198,7 @@ impl NotificationDb {
 
     pub fn mark_all_read(&self) -> Result<usize, String> {
         self.connection
-            .execute(
-                "UPDATE notifications SET is_read = 1 WHERE is_read = 0",
-                [],
-            )
+            .execute("UPDATE notifications SET is_read = 1 WHERE is_read = 0", [])
             .map_err(|error| format!("Tidak bisa menandai semua notifikasi: {error}"))
     }
 
@@ -246,8 +233,7 @@ impl NotificationDb {
             )
             .map_err(|error| format!("Tidak bisa menghitung notifikasi belum dibaca: {error}"))?;
 
-        u64::try_from(count)
-            .map_err(|error| format!("Jumlah notifikasi tidak valid: {error}"))
+        u64::try_from(count).map_err(|error| format!("Jumlah notifikasi tidak valid: {error}"))
     }
 
     fn map_item(row: &rusqlite::Row<'_>) -> rusqlite::Result<NotificationItem> {
@@ -352,13 +338,13 @@ mod tests {
         assert_eq!(db.unread_count().unwrap(), 0);
     }
 
-   #[test]
-fn retention_removes_expired_notifications() {
-    let mut db = database();
+    #[test]
+    fn retention_removes_expired_notifications() {
+        let mut db = database();
 
-    db.connection
-        .execute(
-            "
+        db.connection
+            .execute(
+                "
             INSERT INTO notifications (
                 source_key, source, app_id, app_name,
                 title, body, received_at
@@ -368,15 +354,15 @@ fn retention_removes_expired_notifications() {
                 'Old message', 'Expired', 1000000
             )
             ",
-            [],
-        )
-        .unwrap();
+                [],
+            )
+            .unwrap();
 
-    db.add(&notification("recent"), Some(30)).unwrap();
+        db.add(&notification("recent"), Some(30)).unwrap();
 
-    let items = db.list(&NotificationFilter::default()).unwrap();
+        let items = db.list(&NotificationFilter::default()).unwrap();
 
-    assert_eq!(items.len(), 1);
-    assert_eq!(items[0].source_key, "recent");
-}
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].source_key, "recent");
+    }
 }
