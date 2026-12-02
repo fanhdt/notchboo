@@ -9,6 +9,7 @@ const TasksPage = lazy(() => import("./pages/tasks/TasksPage"));
 const SettingsPage = lazy(() => import("./pages/settings/SettingsPage"));
 const ClipboardPage = lazy(() => import("./pages/clipboard/ClipboardPage"));
 const LauncherPage = lazy(() => import("./pages/launcher/LauncherPage"));
+const NotificationCenterPage = lazy(() => import("./pages/notifications/NotificationCenterPage"));
 
 const WINDOW_LABELS = {
   shelf: "shelf",
@@ -16,13 +17,16 @@ const WINDOW_LABELS = {
   settings: "settings",
   clipboard: "clipboard",
   launcher: "launcher",
+  notifications: "notifications",
 } as const;
 
 function App() {
   const label = getCurrentWindow().label;
 
   const page =
-    label === WINDOW_LABELS.launcher ? (
+    label === WINDOW_LABELS.notifications ? (
+      <NotificationCenterPage />
+    ) : label === WINDOW_LABELS.launcher ? (
       <LauncherPage />
     ) : label === WINDOW_LABELS.shelf ? (
       <ShelfPage />

@@ -18,6 +18,7 @@ mod settings_commands;
 mod settings_store;
 mod settings_window;
 mod shortcuts;
+mod notification_window;
 
 #[cfg(windows)]
 mod foreground;
@@ -305,6 +306,7 @@ pub fn run() {
             notification_center::commands::notification_center_delete,
             notification_center::commands::notification_center_clear,
             notification_center::commands::notification_center_unread_count,
+            notification_window::notification_center_open_window,
         ]);
 
     let app = builder

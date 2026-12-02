@@ -134,6 +134,11 @@ fn handle_shortcut_action(app: &AppHandle, action: &str) {
                 eprintln!("[Shortcuts] Gagal membuka Launcher: {error}");
             }
         }
+        "openNotifications" => {
+    if let Err(error) = crate::notification_window::open(app) {
+        eprintln!("[Shortcuts] Gagal membuka Notification Center: {error}");
+    }
+}
         _ => {
             // Aksi lainnya akan dihubungkan ketika fitur terkait siap.
         }
