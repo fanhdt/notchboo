@@ -19,6 +19,13 @@
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+static FOCUS_DND_ACTIVE: AtomicBool = AtomicBool::new(false);
+
+pub fn set_focus_dnd_active(active: bool) {
+    FOCUS_DND_ACTIVE.store(active, Ordering::Release);
+}
 
 const MESSAGE_EVENT: &str = "message-notification";
 
@@ -85,11 +92,57 @@ mod windows_source {
     const MAX_BACKOFF_STEPS: u32 = 40;
     const MAX_BODY_CHARS: usize = 200;
     const MAX_SENDER_CHARS: usize = 60;
+    const MAX_PENDING_NOTICES: usize = 500;
 
     struct ParsedNotice {
         message: MessageNotice,
         stored: NewNotification,
     }
+
+    static PENDING_NOTICES: OnceLock<Mutex<Vec<MessageNotice>>> = OnceLock::new();
+
+fn pending_notices() -> &'static Mutex<Vec<MessageNotice>> {
+    PENDING_NOTICES.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+fn is_dnd_active(manual_dnd: bool) -> bool {
+    manual_dnd || super::FOCUS_DND_ACTIVE.load(Ordering::Acquire)
+}
+
+fn emit_or_queue(app: &AppHandle, notice: MessageNotice, manual_dnd: bool) {
+    if is_dnd_active(manual_dnd) {
+        let mut pending = pending_notices()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+
+        if pending.len() >= MAX_PENDING_NOTICES {
+            pending.remove(0);
+        }
+
+        pending.push(notice);
+        return;
+    }
+
+    let _ = app.emit(MESSAGE_EVENT, notice);
+}
+
+fn flush_pending(app: &AppHandle, manual_dnd: bool) {
+    if is_dnd_active(manual_dnd) {
+        return;
+    }
+
+    let pending = {
+        let mut queue = pending_notices()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+
+        std::mem::take(&mut *queue)
+    };
+
+    for notice in pending {
+        let _ = app.emit(MESSAGE_EVENT, notice);
+    }
+}
 
     static STOP_REQUESTED: AtomicBool = AtomicBool::new(false);
     static WATCHER_HANDLE: OnceLock<Mutex<Option<JoinHandle<()>>>> = OnceLock::new();
@@ -321,107 +374,135 @@ mod windows_source {
         }
     }
 
-    fn run(app: &AppHandle) -> Result<(), String> {
-        let source = source_dir().ok_or("LOCALAPPDATA tidak ditemukan")?;
-        let copy_dir = std::env::temp_dir().join("notchboo-notifications");
+    
+fn run(app: &AppHandle) -> Result<(), String> {
+    let source = source_dir().ok_or("LOCALAPPDATA tidak ditemukan")?;
+    let copy_dir = std::env::temp_dir().join("notchboo-notifications");
 
-        // Sisa salinan dari sesi sebelumnya (mis. aplikasi ditutup paksa) dibersihkan.
-        drop(CopyGuard(&copy_dir));
+    // Bersihkan sisa salinan dari sesi sebelumnya.
+    drop(CopyGuard(&copy_dir));
 
-        // `None` = belum mengambil titik awal. Notifikasi yang sudah ada sebelum Notchboo menyala tidak ditampilkan.
-        let mut last_id: Option<i64> = None;
-        let mut last_seen: Option<Vec<Option<(SystemTime, u64)>>> = None;
+    let mut last_id: Option<i64> = None;
+    let mut last_seen: Option<Vec<Option<(SystemTime, u64)>>> = None;
 
-        // Kegagalan tidak pernah mematikan watcher: jeda dinaikkan bertahap,
-        // dan pesan yang sama dicatat sekali.
-        let mut failures: u32 = 0;
-        let mut last_error: Option<String> = None;
+    let mut failures: u32 = 0;
+    let mut last_error: Option<String> = None;
 
-        loop {
-            let delay = POLL_INTERVAL + POLL_INTERVAL * failures.min(MAX_BACKOFF_STEPS);
+    loop {
+        let delay = POLL_INTERVAL + POLL_INTERVAL * failures.min(MAX_BACKOFF_STEPS);
 
-            if !wait_or_stop(delay) {
-                break;
+        if !wait_or_stop(delay) {
+            break;
+        }
+
+        let manual_dnd = match app
+            .state::<SettingsStore>()
+            .load_or_default()
+        {
+            Ok(settings) => settings.features.notifications.do_not_disturb,
+            Err(error) => {
+                eprintln!(
+                    "[Notifications] Gagal membaca pengaturan DND: {error}"
+                );
+                true
             }
+        };
 
-            let current = fingerprint(&source);
+        // Kirim notifikasi tertunda ketika semua mode DND sudah nonaktif.
+        flush_pending(app, manual_dnd);
 
-            if last_seen.as_ref() == Some(&current) {
-                continue;
-            }
+        let current = fingerprint(&source);
 
-            let snapshot = read_snapshot(&source, &copy_dir, last_id);
+        if last_seen.as_ref() == Some(&current) {
+            continue;
+        }
 
-            // Jangan memproses atau meneruskan notifikasi jika shutdown diminta
-            // ketika pembacaan database sedang berlangsung.
-            if STOP_REQUESTED.load(Ordering::Acquire) {
-                break;
-            }
+        let snapshot = read_snapshot(&source, &copy_dir, last_id);
 
-            match snapshot {
-                Ok(snapshot) => {
-                    if failures > 0 {
-                        eprintln!("notifikasi: pembaca pulih setelah {failures} kegagalan");
-                        failures = 0;
-                        last_error = None;
-                    }
+        // Jangan memproses notifikasi jika shutdown diminta.
+        if STOP_REQUESTED.load(Ordering::Acquire) {
+            break;
+        }
 
-                    match snapshot {
-                        Snapshot::Baseline(max) => {
-                            last_id = Some(max);
-                            eprintln!("notifikasi: pembaca aktif, titik awal id {max}");
-                        }
-                        Snapshot::New { notices, newest } => {
-                            last_id = Some(newest);
-
-                            for notice in notices {
-                                if STOP_REQUESTED.load(Ordering::Acquire) {
-                                    break;
-                                }
-
-                                // Ambil masa retensi dari konfigurasi aktif.
-                                let retention_days = match app
-                                    .state::<SettingsStore>()
-                                    .load_or_default()
-                                {
-                                    Ok(settings) => settings.privacy.retention_days,
-                                    Err(error) => {
-                                        eprintln!(
-                                            "notifikasi: gagal membaca pengaturan retensi: {error}"
-                                        );
-                                        Some(30)
-                                    }
-                                };
-
-                                // Simpan ke inbox. Kegagalan database tidak boleh mematikan
-                                // event pesan yang sudah digunakan Island.
-                                let center = app.state::<NotificationCenterState>();
-
-                                if let Err(error) = center.add(&notice.stored, retention_days) {
-                                    eprintln!("notifikasi: gagal menyimpan ke inbox: {error}");
-                                }
-
-                                // Pertahankan kontrak event lama untuk Island.
-                                let _ = app.emit(MESSAGE_EVENT, notice.message);
-                            }
-                        }
-                    }
-
-                    last_seen = Some(current);
+        match snapshot {
+            Ok(snapshot) => {
+                if failures > 0 {
+                    eprintln!(
+                        "notifikasi: pembaca pulih setelah {failures} kegagalan"
+                    );
+                    failures = 0;
+                    last_error = None;
                 }
-                Err(error) => {
-                    failures = failures.saturating_add(1);
 
-                    if last_error.as_deref() != Some(error.as_str()) {
-                        eprintln!("notifikasi: {error} (akan dicoba lagi)");
-                        last_error = Some(error);
+                match snapshot {
+                    Snapshot::Baseline(max) => {
+                        last_id = Some(max);
+                        eprintln!(
+                            "notifikasi: pembaca aktif, titik awal id {max}"
+                        );
                     }
+
+                    Snapshot::New { notices, newest } => {
+                        last_id = Some(newest);
+
+                        for notice in notices {
+                            if STOP_REQUESTED.load(Ordering::Acquire) {
+                                break;
+                            }
+
+                            let (retention_days, manual_dnd) = match app
+                                .state::<SettingsStore>()
+                                .load_or_default()
+                            {
+                                Ok(settings) => (
+                                    settings.privacy.retention_days,
+                                    settings.features.notifications.do_not_disturb,
+                                ),
+                                Err(error) => {
+                                    eprintln!(
+                                        "[Notifications] Gagal membaca pengaturan: {error}"
+                                    );
+
+                                    (Some(30), true)
+                                }
+                            };
+
+                            // Simpan ke Notification Center meskipun DND aktif.
+                            let center = app.state::<NotificationCenterState>();
+
+                            if let Err(error) =
+                                center.add(&notice.stored, retention_days)
+                            {
+                                eprintln!(
+                                    "[Notifications] Gagal menyimpan ke inbox: {error}"
+                                );
+                            }
+
+                            // Tahan event Island ketika DND aktif.
+                            emit_or_queue(app, notice.message, manual_dnd);
+                        }
+                    }
+                }
+
+                last_seen = Some(current);
+            }
+
+            Err(error) => {
+                failures = failures.saturating_add(1);
+
+                if last_error.as_deref() != Some(error.as_str()) {
+                    eprintln!(
+                        "notifikasi: {error} (akan dicoba lagi)"
+                    );
+                    last_error = Some(error);
                 }
             }
         }
-
-        Ok(())
     }
+
+    Ok(())
+}
+
 
     /// Notifikasi WhatsApp dengan Id di atas `after`, beserta Id terbesar yang terbaca.
     fn read_new(connection: &Connection, after: i64) -> rusqlite::Result<(Vec<ParsedNotice>, i64)> {

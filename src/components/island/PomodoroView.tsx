@@ -33,16 +33,20 @@ function minutes(ms: number) {
 
 type Props = {
   mode: TimerMode;
-  /** true saat timer berjalan: mode tidak bisa diganti. */
   modeLocked: boolean;
   phase: PomodoroPhase;
-  /** Pomodoro dan istirahat Flow: sisa waktu. Fokus Flow: waktu yang sudah berjalan. */
   remainingMs: number;
   running: boolean;
   alerting: boolean;
   flowRatio: FlowRatio;
   drink?: { glassMl: number; onDrink: () => void };
   breakTotalMs: number;
+  tasks: { id: string; title: string }[];
+  selectedTaskId: string | null;
+  activeTaskTitle: string | null;
+  sessionActive: boolean;
+  taskLocked: boolean;
+  onTaskChange: (taskId: string | null) => void;
   onModeChange: (mode: TimerMode) => void;
   onRatioChange: (ratio: FlowRatio) => void;
   onToggle: () => void;
@@ -50,7 +54,28 @@ type Props = {
   onSkip: () => void;
 };
 
-export default function PomodoroView({ mode, modeLocked, phase, remainingMs, running, drink, alerting, flowRatio, breakTotalMs, onModeChange, onRatioChange, onToggle, onReset, onSkip }: Props) {
+export default function PomodoroView({
+  mode,
+  modeLocked,
+  phase,
+  remainingMs,
+  running,
+  drink,
+  alerting,
+  flowRatio,
+  breakTotalMs,
+  tasks,
+  selectedTaskId,
+  activeTaskTitle,
+  sessionActive,
+  taskLocked,
+  onTaskChange,
+  onModeChange,
+  onRatioChange,
+  onToggle,
+  onReset,
+  onSkip,
+}: Props) {
   const flow = mode === "flow";
   const flowFocus = flow && phase === "focus";
   const longSession = flowFocus && remainingMs >= LONG_SESSION_MS;
@@ -123,6 +148,32 @@ export default function PomodoroView({ mode, modeLocked, phase, remainingMs, run
               </button>
             )}
           </>
+        )}
+      </div>
+
+      {/* Tugas yang sedang menjadi konteks sesi fokus */}
+      <div className="flex min-w-0 items-center gap-2 pt-0.5" onClick={(event) => event.stopPropagation()}>
+        <span className="shrink-0 text-micro text-white/40">Tugas</span>
+
+        {sessionActive ? (
+          <span className="min-w-0 flex-1 truncate text-micro text-white/75">{activeTaskTitle ?? "Fokus tanpa tugas"}</span>
+        ) : (
+          <select
+            value={selectedTaskId ?? ""}
+            disabled={taskLocked}
+            onChange={(event) => onTaskChange(event.target.value || null)}
+            aria-label="Pilih tugas untuk sesi fokus"
+            className="min-w-0 flex-1 cursor-pointer rounded-md bg-white/10 px-2 py-1 text-micro text-white outline-none disabled:cursor-not-allowed disabled:opacity-50"
+            style={{ colorScheme: "dark" }}
+          >
+            <option value="">Tanpa tugas</option>
+
+            {tasks.map((task) => (
+              <option key={task.id} value={task.id}>
+                {task.title}
+              </option>
+            ))}
+          </select>
         )}
       </div>
     </div>

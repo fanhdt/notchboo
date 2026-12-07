@@ -17,6 +17,7 @@ import { useLyrics } from "./useLyrics";
 import { useMessageNotice } from "./useMessageNotice";
 import { usePeekMode } from "./usePeekMode";
 import { useFileDrop, useShelfImport } from "./useShelf";
+import { useFocusSession } from "./useFocusSession";
 
 export type IslandState = "compact" | "expanded";
 export type LyricMode = "side" | "inline";
@@ -113,6 +114,12 @@ export function useIslandController() {
     setPageIndex(ISLAND_PAGES.indexOf(page));
   }, alerting);
 
+  const focusSession = useFocusSession();
+
+  const [selectedFocusTaskId, setSelectedFocusTaskId] = useState<string | null>(null);
+
+  const selectedFocusTask = alarms.tasks.today.find((occurrence) => occurrence.task.id === selectedFocusTaskId && !occurrence.done)?.task ?? null;
+
   // Pesan masuk: bunyikan suara pesan sekali.
   const noticeKey = notice?.key ?? null;
   const playSound = alarms.sound.play;
@@ -140,6 +147,12 @@ export function useIslandController() {
 
   // Pomodoro: hitung mundur, alarm saat habis.
   const pomodoro = useCountdown(PHASE_MS[phase], () => {
+    if (phase === "focus") {
+      void focusSession.finish(true).catch((error) => {
+        console.error("[Focus] Gagal menyelesaikan sesi Pomodoro:", error);
+      });
+    }
+
     setAlerting(true);
     setPhase((current) => (current === "focus" ? "break" : "focus"));
   });
@@ -352,28 +365,117 @@ export function useIslandController() {
     }
   }
 
-  function togglePomodoro() {
+  async function togglePomodoro() {
+    if (!focusSession.loaded || focusSession.busy) return;
+
     setAlerting(false);
-    if (timer.running) timer.pause();
-    else timer.start();
+
+    if (timer.running) {
+      if (focusSession.session?.status === "running") {
+        try {
+          await focusSession.pause();
+        } catch (error) {
+          console.error("[Focus] Gagal menjeda sesi:", error);
+          return;
+        }
+      }
+
+      timer.pause();
+      return;
+    }
+
+    const isFocusPhase = mode === "pomodoro" ? phase === "focus" : flow.phase === "focus";
+
+    if (isFocusPhase) {
+      try {
+        if (focusSession.session?.status === "paused") {
+          await focusSession.resume();
+        } else if (!focusSession.session) {
+          await focusSession.start({
+            id: crypto.randomUUID(),
+            taskId: selectedFocusTask?.id ?? null,
+            taskTitle: selectedFocusTask?.title ?? null,
+            mode,
+            durationMin: mode === "pomodoro" ? Math.round(PHASE_MS.focus / 60_000) : null,
+          });
+        }
+      } catch (error) {
+        console.error("[Focus] Gagal memulai sesi:", error);
+        return;
+      }
+    }
+
+    timer.start();
+  }
+
+  async function resetPomodoro() {
+    if (focusSession.busy) return;
+
+    if (focusSession.session) {
+      try {
+        await focusSession.finish(false);
+      } catch (error) {
+        console.error("[Focus] Gagal membatalkan sesi:", error);
+        return;
+      }
+    }
+
+    setAlerting(false);
+    timer.reset();
   }
 
   /** Pomodoro: lewati fase. Flow: selesai fokus (mulai istirahat) atau lewati istirahat. */
-  function skipPhase() {
+  async function skipPhase() {
+    if (focusSession.busy) return;
+
     setAlerting(false);
 
     if (mode === "flow") {
-      if (flow.phase === "focus") flow.finishFocus(flowRatio);
-      else flow.skipBreak();
+      if (flow.phase === "focus") {
+        if (flow.displayMs < 1000) return;
+
+        if (focusSession.session) {
+          try {
+            await focusSession.finish(true);
+          } catch (error) {
+            console.error("[Focus] Gagal menyelesaikan sesi Flow:", error);
+            return;
+          }
+        }
+
+        flow.finishFocus(flowRatio);
+      } else {
+        flow.skipBreak();
+      }
+
       return;
+    }
+
+    if (phase === "focus" && focusSession.session) {
+      try {
+        await focusSession.finish(true);
+      } catch (error) {
+        console.error("[Focus] Gagal menyelesaikan sesi Pomodoro:", error);
+        return;
+      }
     }
 
     setPhase((current) => (current === "focus" ? "break" : "focus"));
   }
 
   /** Mode hanya bisa diganti saat timer berhenti, supaya sesi yang sedang berjalan tidak hilang. */
-  function setMode(next: TimerMode) {
-    if (next === mode || timer.running) return;
+  async function setMode(next: TimerMode) {
+    if (next === mode || timer.running || focusSession.busy) return;
+
+    if (focusSession.session) {
+      try {
+        await focusSession.finish(false);
+      } catch (error) {
+        console.error("[Focus] Gagal mengakhiri sesi sebelum ganti mode:", error);
+        return;
+      }
+    }
+
     setAlerting(false);
     setModeState(next);
   }
@@ -427,8 +529,12 @@ export function useIslandController() {
     // aksi
     handleClick,
     togglePomodoro,
+    resetPomodoro,
     skipPhase,
     selectPage,
+    focusSession,
+    selectedFocusTaskId,
+    setSelectedFocusTaskId,
   };
 }
 

@@ -19,6 +19,7 @@ mod settings_store;
 mod settings_window;
 mod shortcuts;
 mod notification_window;
+mod focus;
 
 #[cfg(windows)]
 mod foreground;
@@ -191,6 +192,25 @@ pub fn run() {
             app.manage(notification_center);
 
             // ============================================================
+// Focus Mode
+// ============================================================
+
+            // ============================================================
+            // Focus Mode
+            // ============================================================
+
+            let focus_path = app
+                .path()
+                .app_data_dir()?
+                .join("focus")
+                .join("sessions.sqlite3");
+
+            let focus_state =
+                focus::FocusState::open(focus_path).map_err(std::io::Error::other)?;
+
+            app.manage(focus_state);
+
+            // ============================================================
             // Platform setup
             // ============================================================
 
@@ -225,6 +245,13 @@ pub fn run() {
 
             media::start_media_watcher(app.handle());
             monitor::start_monitor(app.handle());
+
+            if let Err(error) = focus::sync_notification_dnd(
+                app.state::<focus::FocusState>().inner(),
+                app.state::<settings_store::SettingsStore>().inner(),
+            ) {
+                eprintln!("[Focus] Gagal memulihkan status DND: {error}");
+            }
 
             if settings.privacy.notification_access_enabled
                 && settings.features.notifications.enabled
@@ -307,6 +334,14 @@ pub fn run() {
             notification_center::commands::notification_center_clear,
             notification_center::commands::notification_center_unread_count,
             notification_window::notification_center_open_window,
+            // Focus Mode
+focus::commands::focus_session_start,
+focus::commands::focus_session_active,
+focus::commands::focus_session_pause,
+focus::commands::focus_session_resume,
+focus::commands::focus_session_finish,
+focus::commands::focus_session_history,
+            
         ]);
 
     let app = builder

@@ -97,8 +97,19 @@ export default function IslandPages({ c }: { c: IslandController }) {
           onModeChange={c.setMode}
           onRatioChange={c.setFlowRatio}
           onToggle={c.togglePomodoro}
-          onReset={c.timer.reset}
+          onReset={c.resetPomodoro}
           onSkip={c.skipPhase}
+          tasks={c.alarms.tasks.today
+            .filter((occurrence) => !occurrence.done)
+            .map(({ task }) => ({
+              id: task.id,
+              title: task.title,
+            }))}
+          selectedTaskId={c.selectedFocusTaskId}
+          activeTaskTitle={c.focusSession.session?.taskTitle ?? null}
+          sessionActive={c.focusSession.session !== null}
+          taskLocked={c.timer.running || c.focusSession.busy}
+          onTaskChange={c.setSelectedFocusTaskId}
         />
       );
     case "water":
