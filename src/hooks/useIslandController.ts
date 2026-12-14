@@ -1,3 +1,4 @@
+
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
@@ -31,7 +32,12 @@ export type MediaInfo = {
   artwork: string | null;
 };
 
-type PlaybackInfo = { isPlaying: boolean; positionMs: number; durationMs: number };
+type PlaybackInfo = {
+  isPlaying: boolean;
+  positionMs: number;
+  durationMs: number;
+};
+
 type MediaAction = "previous" | "playPause" | "next";
 
 const HOVER_EXPAND_DELAY_MS = 100;
@@ -57,8 +63,6 @@ export function useIslandController() {
   const [phase, setPhase] = useState<PomodoroPhase>("focus");
   const [alerting, setAlerting] = useState(false);
 
-  // Mode timer (Pomodoro / Flowmodoro) dan rasio istirahat Flow, diingat antar sesi.
-  // Preferensi timer dikelola oleh centralized settings.
   const { settings, loaded: settingsLoaded, updateSettings } = useSettings();
 
   const pomodoroSettings = settings?.features.pomodoro;
@@ -102,7 +106,6 @@ export function useIslandController() {
     [settingsLoaded, updateSettings],
   );
 
-  // Pesan masuk (WhatsApp, Instagram): island membesar sebentar dan menampilkannya.
   const { notice, dismiss: dismissNotice } = useMessageNotice();
   const noticeOn = notice !== null;
 
@@ -118,65 +121,159 @@ export function useIslandController() {
 
   const [selectedFocusTaskId, setSelectedFocusTaskId] = useState<string | null>(null);
 
-  const selectedFocusTask = alarms.tasks.today.find((occurrence) => occurrence.task.id === selectedFocusTaskId && !occurrence.done)?.task ?? null;
+  const selectedFocusTask =
+    alarms.tasks.today.find(
+      (occurrence) =>
+        occurrence.task.id === selectedFocusTaskId && !occurrence.done,
+    )?.task ?? null;
 
-  // Pesan masuk: bunyikan suara pesan sekali.
   const noticeKey = notice?.key ?? null;
   const playSound = alarms.sound.play;
+
   useEffect(() => {
     if (noticeKey !== null) playSound("message");
   }, [noticeKey, playSound]);
 
-  // Quick Shelf: file yang diseret ke island dibuka otomatis ke halaman Shelf lalu disimpan.
   const [shelfVersion, setShelfVersion] = useState(0);
-  const importer = useShelfImport(() => setShelfVersion((version) => version + 1));
+  const importer = useShelfImport(() =>
+    setShelfVersion((version) => version + 1),
+  );
   const { importPaths } = importer;
   const draggingFile = useFileDrop((paths) => void importPaths(paths));
 
-  // Mode peek: saat aplikasi lain aktif, island yang sedang compact bersembunyi ke atas.
-  // Mendekatkan kursor memunculkannya lagi, lalu alur hover-expand berjalan seperti biasa.
   const foregroundBusy = useForegroundBusy();
   const peekMode = usePeekMode();
-  const peeking = peekMode !== "standby" && (peekMode === "always" || foregroundBusy) && state === "compact" && presence === "away" && !alerting && !draggingFile && !noticeOn;
+
+  const peeking =
+    peekMode !== "standby" &&
+    (peekMode === "always" || foregroundBusy) &&
+    state === "compact" &&
+    presence === "away" &&
+    !alerting &&
+    !draggingFile &&
+    !noticeOn;
 
   const hoverExpandArmed = useRef(true);
 
-  const lyrics = useLyrics(media, playback?.durationMs ?? 0, state === "expanded" && view === "media" && playback !== null);
-  const hasLyrics = lyrics !== null && lyrics.length > 0;
-  const layout: Layout = view === "media" && hasLyrics ? lyricMode : "plain";
+  const lyrics = useLyrics(
+    media,
+    playback?.durationMs ?? 0,
+    state === "expanded" && view === "media" && playback !== null,
+  );
 
-  // Pomodoro: hitung mundur, alarm saat habis.
+  const hasLyrics = lyrics !== null && lyrics.length > 0;
+  const layout: Layout =
+    view === "media" && hasLyrics ? lyricMode : "plain";
+
   const pomodoro = useCountdown(PHASE_MS[phase], () => {
     if (phase === "focus") {
       void focusSession.finish(true).catch((error) => {
-        console.error("[Focus] Gagal menyelesaikan sesi Pomodoro:", error);
+        console.error(
+          "[Focus] Gagal menyelesaikan sesi Pomodoro:",
+          error,
+        );
       });
     }
 
     setAlerting(true);
-    setPhase((current) => (current === "focus" ? "break" : "focus"));
+    setPhase((current) =>
+      current === "focus" ? "break" : "focus",
+    );
   });
 
-  // Flowmodoro: fokus hitung naik tanpa alarm; alarm hanya saat istirahat habis.
   const flow = useFlowmodoro(() => setAlerting(true));
 
-  // Timer yang sedang aktif, dengan bentuk yang sama untuk kedua mode
-  // (compact mode dan halaman Pomodoro cukup membaca `timer`).
-  const timer = mode === "flow" ? { running: flow.running, remainingMs: flow.displayMs, start: flow.start, pause: flow.pause, reset: flow.reset } : pomodoro;
-  const timerPhase: PomodoroPhase = mode === "flow" ? flow.phase : phase;
+  const timer =
+    mode === "flow"
+      ? {
+          running: flow.running,
+          remainingMs: flow.displayMs,
+          start: flow.start,
+          pause: flow.pause,
+          reset: flow.reset,
+        }
+      : pomodoro;
 
-  // 1. Posisi kursor dari Rust.
+  const timerPhase: PomodoroPhase =
+    mode === "flow" ? flow.phase : phase;
+
+  const recoveredFocusSessionId = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!focusSession.loaded || !settingsLoaded) return;
+
+    const session = focusSession.session;
+
+    if (!session) {
+      recoveredFocusSessionId.current = null;
+      return;
+    }
+
+    if (recoveredFocusSessionId.current === session.id) return;
+
+    recoveredFocusSessionId.current = session.id;
+
+    if (mode !== session.mode) {
+      setModeState(session.mode);
+    }
+
+    const shouldRun = session.status === "running";
+
+    if (session.mode === "flow") {
+      flow.restoreFocus(session.elapsedMs, shouldRun);
+      return;
+    }
+
+    setPhase("focus");
+
+    const durationMs =
+      (session.durationMin ?? 25) * 60_000;
+
+    const remainingMs = Math.max(
+      0,
+      durationMs - session.elapsedMs,
+    );
+
+    if (remainingMs <= 0) {
+      void focusSession.finish(true).catch((error) => {
+        console.error(
+          "[Focus] Gagal menyelesaikan sesi saat recovery:",
+          error,
+        );
+      });
+
+      setPhase("break");
+      setAlerting(true);
+      return;
+    }
+
+    pomodoro.restore(remainingMs, shouldRun);
+  }, [
+    focusSession.loaded,
+    focusSession.session,
+    focusSession.finish,
+    settingsLoaded,
+    mode,
+    setModeState,
+    flow.restoreFocus,
+    pomodoro.restore,
+  ]);
+
+  // Posisi kursor dari Rust.
   useEffect(() => {
     let active = true;
     let unlisten: (() => void) | undefined;
 
     const initialize = async () => {
       try {
-        const stopListening = await listen<Presence>("cursor-presence", (event) => {
-          if (active) {
-            setPresence(event.payload);
-          }
-        });
+        const stopListening = await listen<Presence>(
+          "cursor-presence",
+          (event) => {
+            if (active) {
+              setPresence(event.payload);
+            }
+          },
+        );
 
         if (!active) {
           stopListening();
@@ -186,7 +283,10 @@ export function useIslandController() {
         unlisten = stopListening;
       } catch (error) {
         if (active) {
-          console.error("Gagal memasang listener posisi kursor:", error);
+          console.error(
+            "Gagal memasang listener posisi kursor:",
+            error,
+          );
         }
       }
     };
@@ -199,20 +299,32 @@ export function useIslandController() {
     };
   }, []);
 
-  // 2. Hover-expand dan auto-collapse.
+  // Hover-expand dan auto-collapse.
   useEffect(() => {
-    // Standby: island dipaksa terbuka oleh efek standby, jadi tidak ada hover-expand atau auto-collapse.
     if (peekMode === "standby") return;
 
-    if (presence === "away") hoverExpandArmed.current = true;
+    if (presence === "away") {
+      hoverExpandArmed.current = true;
+    }
 
     let next: IslandState | null = null;
     let delay = 0;
 
-    if (presence === "over" && state === "compact" && hoverExpandArmed.current) {
+    if (
+      presence === "over" &&
+      state === "compact" &&
+      hoverExpandArmed.current
+    ) {
       next = "expanded";
       delay = HOVER_EXPAND_DELAY_MS;
-    } else if (presence === "away" && state === "expanded" && !alerting && !alarms.anyDue && !draggingFile && !importer.importing) {
+    } else if (
+      presence === "away" &&
+      state === "expanded" &&
+      !alerting &&
+      !alarms.anyDue &&
+      !draggingFile &&
+      !importer.importing
+    ) {
       next = "compact";
       delay = AUTO_COLLAPSE_DELAY_MS;
     }
@@ -220,11 +332,23 @@ export function useIslandController() {
     if (next === null) return;
 
     const nextState = next;
-    const timeout = setTimeout(() => setState(nextState), delay);
-    return () => clearTimeout(timeout);
-  }, [presence, state, alerting, alarms.anyDue, draggingFile, importer.importing, peekMode]);
+    const timeout = setTimeout(
+      () => setState(nextState),
+      delay,
+    );
 
-  // 3. Info lagu dan status putar.
+    return () => clearTimeout(timeout);
+  }, [
+    presence,
+    state,
+    alerting,
+    alarms.anyDue,
+    draggingFile,
+    importer.importing,
+    peekMode,
+  ]);
+
+  // Info lagu dan status putar.
   useEffect(() => {
     let active = true;
     let mediaEventReceived = false;
@@ -234,15 +358,17 @@ export function useIslandController() {
     let unlistenPlayback: (() => void) | undefined;
 
     const initialize = async () => {
-      // Registrasi listener media dilakukan secara independen.
       try {
-        const stopListeningMedia = await listen<MediaInfo | null>("media-changed", (event) => {
-          mediaEventReceived = true;
+        const stopListeningMedia = await listen<MediaInfo | null>(
+          "media-changed",
+          (event) => {
+            mediaEventReceived = true;
 
-          if (active) {
-            setMedia(event.payload);
-          }
-        });
+            if (active) {
+              setMedia(event.payload);
+            }
+          },
+        );
 
         if (!active) {
           stopListeningMedia();
@@ -252,21 +378,26 @@ export function useIslandController() {
         unlistenMedia = stopListeningMedia;
       } catch (error) {
         if (active) {
-          console.error("Gagal memasang listener media:", error);
+          console.error(
+            "Gagal memasang listener media:",
+            error,
+          );
         }
       }
 
       if (!active) return;
 
-      // Kegagalan listener media tidak menghalangi registrasi playback.
       try {
-        const stopListeningPlayback = await listen<PlaybackInfo | null>("playback-changed", (event) => {
-          playbackEventReceived = true;
+        const stopListeningPlayback = await listen<PlaybackInfo | null>(
+          "playback-changed",
+          (event) => {
+            playbackEventReceived = true;
 
-          if (active) {
-            setPlayback(stamp(event.payload));
-          }
-        });
+            if (active) {
+              setPlayback(stamp(event.payload));
+            }
+          },
+        );
 
         if (!active) {
           stopListeningPlayback();
@@ -276,15 +407,19 @@ export function useIslandController() {
         unlistenPlayback = stopListeningPlayback;
       } catch (error) {
         if (active) {
-          console.error("Gagal memasang listener playback:", error);
+          console.error(
+            "Gagal memasang listener playback:",
+            error,
+          );
         }
       }
 
       if (!active) return;
 
-      // Ambil kedua snapshot secara independen agar kegagalan salah satunya
-      // tidak menghalangi data awal yang lain.
-      const [mediaResult, playbackResult] = await Promise.allSettled([invoke<MediaInfo | null>("get_media_info"), invoke<PlaybackInfo | null>("get_playback_info")]);
+      const [mediaResult, playbackResult] = await Promise.allSettled([
+        invoke<MediaInfo | null>("get_media_info"),
+        invoke<PlaybackInfo | null>("get_playback_info"),
+      ]);
 
       if (!active) return;
 
@@ -292,7 +427,10 @@ export function useIslandController() {
         if (mediaResult.status === "fulfilled") {
           setMedia(mediaResult.value);
         } else {
-          console.error("Gagal mengambil informasi media awal:", mediaResult.reason);
+          console.error(
+            "Gagal mengambil informasi media awal:",
+            mediaResult.reason,
+          );
         }
       }
 
@@ -300,7 +438,10 @@ export function useIslandController() {
         if (playbackResult.status === "fulfilled") {
           setPlayback(stamp(playbackResult.value));
         } else {
-          console.error("Gagal mengambil informasi playback awal:", playbackResult.reason);
+          console.error(
+            "Gagal mengambil informasi playback awal:",
+            playbackResult.reason,
+          );
         }
       }
     };
@@ -314,10 +455,9 @@ export function useIslandController() {
     };
   }, []);
 
-  // Sampel sistem dan saklar monitoring diurus `useSystemStats`, di dalam halaman Sistem sendiri,
-  // supaya sampel tiap detik tidak me-render ulang seluruh island.
+  // Sampel sistem dan saklar monitoring diurus useSystemStats.
 
-  // 4. Island yang menutup selalu kembali ke halaman pertama.
+  // Island yang menutup selalu kembali ke halaman pertama.
   useEffect(() => {
     if (state === "compact") {
       setPageIndex(0);
@@ -325,38 +465,46 @@ export function useIslandController() {
     }
   }, [state]);
 
-  // 5. Timer selesai: expand dan tampilkan halaman Pomodoro (suaranya diurus useIslandAlarms).
+  // Timer selesai: expand dan tampilkan halaman Pomodoro.
   useEffect(() => {
     if (!alerting) return;
+
     setState("expanded");
     setDirection(1);
     setPageIndex(ISLAND_PAGES.indexOf("pomodoro"));
   }, [alerting]);
 
-  // 6. Mode standby: island selalu terbuka.
+  // Mode standby: island selalu terbuka.
   useEffect(() => {
-    if (peekMode === "standby" && state !== "expanded") setState("expanded");
+    if (peekMode === "standby" && state !== "expanded") {
+      setState("expanded");
+    }
   }, [peekMode, state]);
 
-  // 7. File diseret ke island: buka, tampilkan halaman Shelf.
+  // File diseret ke island: buka halaman Shelf.
   useEffect(() => {
     if (!draggingFile) return;
+
     setState("expanded");
     setDirection(1);
     setPageIndex(ISLAND_PAGES.indexOf("shelf"));
   }, [draggingFile]);
 
   function handleClick() {
-    if (alarms.anyDue) return; // alarm harus dijawab lewat tombolnya
+    if (alarms.anyDue) return;
+
     if (noticeOn) {
-      dismissNotice(); // klik menutup pesan lebih cepat
+      dismissNotice();
       return;
     }
+
     if (alerting) {
-      setAlerting(false); // setelah ini, island collapse sendiri kalau kursor sudah jauh
+      setAlerting(false);
       return;
     }
-    if (peekMode === "standby") return; // standby: island tidak menutup karena klik
+
+    if (peekMode === "standby") return;
+
     if (state === "compact") {
       setState("expanded");
     } else {
@@ -375,7 +523,10 @@ export function useIslandController() {
         try {
           await focusSession.pause();
         } catch (error) {
-          console.error("[Focus] Gagal menjeda sesi:", error);
+          console.error(
+            "[Focus] Gagal menjeda sesi:",
+            error,
+          );
           return;
         }
       }
@@ -384,7 +535,10 @@ export function useIslandController() {
       return;
     }
 
-    const isFocusPhase = mode === "pomodoro" ? phase === "focus" : flow.phase === "focus";
+    const isFocusPhase =
+      mode === "pomodoro"
+        ? phase === "focus"
+        : flow.phase === "focus";
 
     if (isFocusPhase) {
       try {
@@ -396,11 +550,17 @@ export function useIslandController() {
             taskId: selectedFocusTask?.id ?? null,
             taskTitle: selectedFocusTask?.title ?? null,
             mode,
-            durationMin: mode === "pomodoro" ? Math.round(PHASE_MS.focus / 60_000) : null,
+            durationMin:
+              mode === "pomodoro"
+                ? Math.round(PHASE_MS.focus / 60_000)
+                : null,
           });
         }
       } catch (error) {
-        console.error("[Focus] Gagal memulai sesi:", error);
+        console.error(
+          "[Focus] Gagal memulai sesi:",
+          error,
+        );
         return;
       }
     }
@@ -415,7 +575,10 @@ export function useIslandController() {
       try {
         await focusSession.finish(false);
       } catch (error) {
-        console.error("[Focus] Gagal membatalkan sesi:", error);
+        console.error(
+          "[Focus] Gagal membatalkan sesi:",
+          error,
+        );
         return;
       }
     }
@@ -424,7 +587,10 @@ export function useIslandController() {
     timer.reset();
   }
 
-  /** Pomodoro: lewati fase. Flow: selesai fokus (mulai istirahat) atau lewati istirahat. */
+  /**
+   * Pomodoro: lewati fase.
+   * Flow: selesai fokus (mulai istirahat) atau lewati istirahat.
+   */
   async function skipPhase() {
     if (focusSession.busy) return;
 
@@ -438,7 +604,10 @@ export function useIslandController() {
           try {
             await focusSession.finish(true);
           } catch (error) {
-            console.error("[Focus] Gagal menyelesaikan sesi Flow:", error);
+            console.error(
+              "[Focus] Gagal menyelesaikan sesi Flow:",
+              error,
+            );
             return;
           }
         }
@@ -455,23 +624,36 @@ export function useIslandController() {
       try {
         await focusSession.finish(true);
       } catch (error) {
-        console.error("[Focus] Gagal menyelesaikan sesi Pomodoro:", error);
+        console.error(
+          "[Focus] Gagal menyelesaikan sesi Pomodoro:",
+          error,
+        );
         return;
       }
     }
 
-    setPhase((current) => (current === "focus" ? "break" : "focus"));
+    setPhase((current) =>
+      current === "focus" ? "break" : "focus",
+    );
   }
 
-  /** Mode hanya bisa diganti saat timer berhenti, supaya sesi yang sedang berjalan tidak hilang. */
+  /**
+   * Mode hanya bisa diganti saat timer berhenti,
+   * supaya sesi yang sedang berjalan tidak hilang.
+   */
   async function setMode(next: TimerMode) {
-    if (next === mode || timer.running || focusSession.busy) return;
+    if (next === mode || timer.running || focusSession.busy) {
+      return;
+    }
 
     if (focusSession.session) {
       try {
         await focusSession.finish(false);
       } catch (error) {
-        console.error("[Focus] Gagal mengakhiri sesi sebelum ganti mode:", error);
+        console.error(
+          "[Focus] Gagal mengakhiri sesi sebelum ganti mode:",
+          error,
+        );
         return;
       }
     }
@@ -482,7 +664,9 @@ export function useIslandController() {
 
   function selectPage(target: IslandView) {
     const next = ISLAND_PAGES.indexOf(target);
+
     if (next === pageIndex) return;
+
     setDirection(next > pageIndex ? 1 : -1);
     setPageIndex(next);
   }
@@ -492,12 +676,22 @@ export function useIslandController() {
   }
 
   function seekTo(positionMs: number) {
-    setPlayback((previous) => (previous ? { ...previous, positionMs, receivedAt: performance.now() } : previous));
-    invoke("media_seek", { positionMs: Math.round(positionMs) }).catch(console.error);
+    setPlayback((previous) =>
+      previous
+        ? {
+            ...previous,
+            positionMs,
+            receivedAt: performance.now(),
+          }
+        : previous,
+    );
+
+    invoke("media_seek", {
+      positionMs: Math.round(positionMs),
+    }).catch(console.error);
   }
 
   return {
-    // status tampilan
     state,
     view,
     direction,
@@ -505,7 +699,6 @@ export function useIslandController() {
     notice,
     noticeOn,
     peeking,
-    // media
     media,
     playback,
     lyrics,
@@ -514,7 +707,6 @@ export function useIslandController() {
     setLyricMode,
     sendMediaAction,
     seekTo,
-    // halaman lain
     phase,
     timer,
     timerPhase,
@@ -525,8 +717,11 @@ export function useIslandController() {
     flow,
     alerting,
     alarms,
-    shelf: { version: shelfVersion, importer, draggingFile },
-    // aksi
+    shelf: {
+      version: shelfVersion,
+      importer,
+      draggingFile,
+    },
     handleClick,
     togglePomodoro,
     resetPomodoro,

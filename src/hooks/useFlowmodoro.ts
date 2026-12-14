@@ -1,26 +1,25 @@
-import { useEffect, useRef, useState } from "react";
+
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { msUntilCountUpChange, msUntilCountdownChange } from "../lib/clock";
 
 export type TimerMode = "pomodoro" | "flow";
 export type FlowPhase = "focus" | "break";
 export type FlowRatio = 3 | 4 | 5;
+
 export const FLOW_RATIOS: FlowRatio[] = [3, 4, 5];
 
 const MIN_BREAK_MS = 60_000;
 
-/** Setelah ini, island mengingatkan (tanpa suara) bahwa sesi sudah panjang. */
 export const LONG_SESSION_MS = 90 * 60_000;
 
 export function breakMsFor(focusMs: number, ratio: FlowRatio) {
-  return Math.max(MIN_BREAK_MS, Math.round(focusMs / ratio / 1000) * 1000);
+  return Math.max(
+    MIN_BREAK_MS,
+    Math.round(focusMs / ratio / 1000) * 1000,
+  );
 }
 
-/**
- * Flowmodoro: fokus = stopwatch hitung naik tanpa batas, tanpa alarm.
- * Saat pengguna menekan "Selesai", istirahat mulai otomatis dengan durasi = waktu fokus ÷ rasio.
- * Habisnya istirahat memanggil `onBreakEnd`; fokus berikutnya dimulai manual.
- */
 export function useFlowmodoro(onBreakEnd: () => void) {
   const [phase, setPhase] = useState<FlowPhase>("focus");
   const [running, setRunning] = useState(false);
@@ -33,34 +32,44 @@ export function useFlowmodoro(onBreakEnd: () => void) {
 
   useEffect(() => {
     onBreakEndRef.current = onBreakEnd;
-  });
+  }, [onBreakEnd]);
 
-  // Waktu dihitung dari startedAt agar tidak mengalami drift.
   useEffect(() => {
     if (!running) return;
 
     let id = 0;
 
-    const delayFor = (t: number) => {
-      const spent = baseMs + Math.max(0, t - startedAt);
+    const delayFor = (timestamp: number) => {
+      const spent = baseMs + Math.max(0, timestamp - startedAt);
 
-      return phase === "focus" ? msUntilCountUpChange(spent) : msUntilCountdownChange(breakTotalMs - spent);
+      return phase === "focus"
+        ? msUntilCountUpChange(spent)
+        : msUntilCountdownChange(breakTotalMs - spent);
     };
 
     const tick = () => {
-      const t = Date.now();
-      setNow(t);
-      id = window.setTimeout(tick, delayFor(t));
+      const timestamp = Date.now();
+
+      setNow(timestamp);
+      id = window.setTimeout(
+        tick,
+        delayFor(timestamp),
+      );
     };
 
-    id = window.setTimeout(tick, delayFor(Date.now()));
+    id = window.setTimeout(
+      tick,
+      delayFor(Date.now()),
+    );
 
     return () => window.clearTimeout(id);
   }, [running, phase, baseMs, startedAt, breakTotalMs]);
 
-  const spentMs = baseMs + (running ? Math.max(0, now - startedAt) : 0);
+  const spentMs =
+    baseMs + (running ? Math.max(0, now - startedAt) : 0);
 
-  const breakDone = phase === "break" && running && spentMs >= breakTotalMs;
+  const breakDone =
+    phase === "break" && running && spentMs >= breakTotalMs;
 
   useEffect(() => {
     if (!breakDone) return;
@@ -69,60 +78,101 @@ export function useFlowmodoro(onBreakEnd: () => void) {
     setPhase("focus");
     setBaseMs(0);
     setBreakTotalMs(0);
+    setStartedAt(0);
+
     onBreakEndRef.current();
   }, [breakDone]);
 
-  function start() {
+  const start = useCallback(() => {
     if (running) return;
 
-    const t = Date.now();
-    setNow(t);
-    setStartedAt(t);
-    setRunning(true);
-  }
+    const timestamp = Date.now();
 
-  function pause() {
+    setNow(timestamp);
+    setStartedAt(timestamp);
+    setRunning(true);
+  }, [running]);
+
+  const pause = useCallback(() => {
     if (!running) return;
 
-    setBaseMs(baseMs + Math.max(0, Date.now() - startedAt));
-    setRunning(false);
-  }
+    const timestamp = Date.now();
 
-  function reset() {
+    setBaseMs(
+      baseMs + Math.max(0, timestamp - startedAt),
+    );
+
+    setNow(timestamp);
+    setRunning(false);
+    setStartedAt(0);
+  }, [running, baseMs, startedAt]);
+
+  const reset = useCallback(() => {
     setRunning(false);
     setPhase("focus");
     setBaseMs(0);
     setBreakTotalMs(0);
-  }
+    setStartedAt(0);
+    setNow(Date.now());
+  }, []);
 
-  function finishFocus(ratio: FlowRatio) {
-    if (phase !== "focus") return;
+  const restoreFocus = useCallback(
+    (elapsedMs: number, shouldRun: boolean) => {
+      const safeElapsed = Math.max(0, elapsedMs);
+      const timestamp = Date.now();
 
-    const t = Date.now();
-    const focusMs = baseMs + (running ? Math.max(0, t - startedAt) : 0);
+      setPhase("focus");
+      setBaseMs(safeElapsed);
+      setBreakTotalMs(0);
+      setNow(timestamp);
+      setStartedAt(shouldRun ? timestamp : 0);
+      setRunning(shouldRun);
+    },
+    [],
+  );
 
-    if (focusMs < 1000) return;
+  const finishFocus = useCallback(
+    (ratio: FlowRatio) => {
+      if (phase !== "focus") return;
 
-    setNow(t);
-    setStartedAt(t);
-    setBaseMs(0);
-    setBreakTotalMs(breakMsFor(focusMs, ratio));
-    setPhase("break");
-    setRunning(true);
-  }
+      const timestamp = Date.now();
 
-  function skipBreak() {
-    if (phase === "break") reset();
-  }
+      const focusMs =
+        baseMs +
+        (running
+          ? Math.max(0, timestamp - startedAt)
+          : 0);
+
+      if (focusMs < 1000) return;
+
+      setNow(timestamp);
+      setStartedAt(timestamp);
+      setBaseMs(0);
+      setBreakTotalMs(breakMsFor(focusMs, ratio));
+      setPhase("break");
+      setRunning(true);
+    },
+    [phase, baseMs, running, startedAt],
+  );
+
+  const skipBreak = useCallback(() => {
+    if (phase === "break") {
+      reset();
+    }
+  }, [phase, reset]);
 
   return {
     phase,
     running,
-    displayMs: phase === "focus" ? Math.floor(spentMs / 1000) * 1000 : Math.max(0, breakTotalMs - spentMs),
+    displayMs:
+      phase === "focus"
+        ? Math.floor(spentMs / 1000) * 1000
+        : Math.max(0, breakTotalMs - spentMs),
     breakTotalMs,
     start,
     pause,
     reset,
+    restoreFocus,
     finishFocus,
     skipBreak,
   };
