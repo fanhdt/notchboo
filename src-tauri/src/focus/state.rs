@@ -1,9 +1,8 @@
-
 use std::sync::{Mutex, MutexGuard};
 
 use super::{
     db::FocusDb,
-    model::{FocusSession, StartFocusSession},
+    model::{FocusSession, FocusStats, StartFocusSession},
 };
 
 pub struct FocusState {
@@ -46,4 +45,7 @@ impl FocusState {
     pub fn history(&self, limit: u16) -> Result<Vec<FocusSession>, String> {
         self.lock()?.history(limit)
     }
+    pub fn stats(&self) -> Result<FocusStats, String> {
+    self.lock()?.stats()
+}
 }

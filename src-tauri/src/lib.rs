@@ -3,6 +3,7 @@ mod autostart;
 mod clipboard;
 mod clipboard_window;
 mod cursor_geometry;
+mod focus;
 mod island;
 mod launcher_apps;
 mod launcher_files;
@@ -12,14 +13,13 @@ mod launcher_window;
 mod lyrics;
 mod monitor;
 mod notification_center;
+mod notification_window;
 mod notifications;
 mod settings;
 mod settings_commands;
 mod settings_store;
 mod settings_window;
 mod shortcuts;
-mod notification_window;
-mod focus;
 
 #[cfg(windows)]
 mod foreground;
@@ -192,8 +192,8 @@ pub fn run() {
             app.manage(notification_center);
 
             // ============================================================
-// Focus Mode
-// ============================================================
+            // Focus Mode
+            // ============================================================
 
             // ============================================================
             // Focus Mode
@@ -205,8 +205,7 @@ pub fn run() {
                 .join("focus")
                 .join("sessions.sqlite3");
 
-            let focus_state =
-                focus::FocusState::open(focus_path).map_err(std::io::Error::other)?;
+            let focus_state = focus::FocusState::open(focus_path).map_err(std::io::Error::other)?;
 
             app.manage(focus_state);
 
@@ -335,13 +334,13 @@ pub fn run() {
             notification_center::commands::notification_center_unread_count,
             notification_window::notification_center_open_window,
             // Focus Mode
-focus::commands::focus_session_start,
-focus::commands::focus_session_active,
-focus::commands::focus_session_pause,
-focus::commands::focus_session_resume,
-focus::commands::focus_session_finish,
-focus::commands::focus_session_history,
-            
+            focus::commands::focus_session_start,
+            focus::commands::focus_session_active,
+            focus::commands::focus_session_pause,
+            focus::commands::focus_session_resume,
+            focus::commands::focus_session_finish,
+            focus::commands::focus_session_history,
+            focus::commands::focus_session_stats,
         ]);
 
     let app = builder

@@ -1,4 +1,3 @@
-
 use serde::{Deserialize, Serialize};
 
 pub const MAX_SESSION_ID_CHARS: usize = 128;
@@ -48,6 +47,18 @@ pub struct FocusSession {
 
     #[serde(skip_serializing)]
     pub segment_started_at: Option<i64>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FocusStats {
+    pub total_sessions: i64,
+    pub completed_sessions: i64,
+    pub cancelled_sessions: i64,
+    pub total_focus_ms: i64,
+    pub average_completed_ms: i64,
+    pub pomodoro_sessions: i64,
+    pub flow_sessions: i64,
 }
 
 pub fn now_ms() -> i64 {

@@ -5,7 +5,6 @@ mod state;
 
 pub use state::FocusState;
 
-
 pub fn sync_notification_dnd(
     state: &FocusState,
     settings_store: &crate::settings_store::SettingsStore,

@@ -1,21 +1,16 @@
-
 use tauri::State;
 
-use crate::{
-    notifications,
-    settings_store::SettingsStore,
-};
+use crate::{notifications, settings_store::SettingsStore};
 
 use super::{
     FocusState,
-    model::{FocusSession, StartFocusSession},
+    model::{FocusSession, FocusStats, StartFocusSession},
 };
 
 fn should_enable_focus_dnd(store: &SettingsStore) -> Result<bool, String> {
     let settings = store.load_or_default()?;
 
-    Ok(settings.features.focus.enabled
-        && settings.features.focus.enable_do_not_disturb)
+    Ok(settings.features.focus.enabled && settings.features.focus.enable_do_not_disturb)
 }
 
 #[tauri::command]
@@ -36,9 +31,7 @@ pub fn focus_session_start(
 }
 
 #[tauri::command]
-pub fn focus_session_active(
-    state: State<'_, FocusState>,
-) -> Result<Option<FocusSession>, String> {
+pub fn focus_session_active(state: State<'_, FocusState>) -> Result<Option<FocusSession>, String> {
     state.active()
 }
 
@@ -79,4 +72,11 @@ pub fn focus_session_history(
     state: State<'_, FocusState>,
 ) -> Result<Vec<FocusSession>, String> {
     state.history(limit.unwrap_or(30))
+}
+
+#[tauri::command]
+pub fn focus_session_stats(
+    state: State<'_, FocusState>,
+) -> Result<FocusStats, String> {
+    state.stats()
 }

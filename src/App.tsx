@@ -20,7 +20,9 @@ const WINDOW_LABELS = {
   notifications: "notifications",
 } as const;
 
+
 function App() {
+
   const label = getCurrentWindow().label;
 
   const page =

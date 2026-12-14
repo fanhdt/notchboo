@@ -18,8 +18,8 @@
 //! Di platform selain Windows, watcher tidak melakukan apa pun.
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter};
 use std::sync::atomic::{AtomicBool, Ordering};
+use tauri::{AppHandle, Emitter};
 
 static FOCUS_DND_ACTIVE: AtomicBool = AtomicBool::new(false);
 
@@ -101,48 +101,48 @@ mod windows_source {
 
     static PENDING_NOTICES: OnceLock<Mutex<Vec<MessageNotice>>> = OnceLock::new();
 
-fn pending_notices() -> &'static Mutex<Vec<MessageNotice>> {
-    PENDING_NOTICES.get_or_init(|| Mutex::new(Vec::new()))
-}
+    fn pending_notices() -> &'static Mutex<Vec<MessageNotice>> {
+        PENDING_NOTICES.get_or_init(|| Mutex::new(Vec::new()))
+    }
 
-fn is_dnd_active(manual_dnd: bool) -> bool {
-    manual_dnd || super::FOCUS_DND_ACTIVE.load(Ordering::Acquire)
-}
+    fn is_dnd_active(manual_dnd: bool) -> bool {
+        manual_dnd || super::FOCUS_DND_ACTIVE.load(Ordering::Acquire)
+    }
 
-fn emit_or_queue(app: &AppHandle, notice: MessageNotice, manual_dnd: bool) {
-    if is_dnd_active(manual_dnd) {
-        let mut pending = pending_notices()
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+    fn emit_or_queue(app: &AppHandle, notice: MessageNotice, manual_dnd: bool) {
+        if is_dnd_active(manual_dnd) {
+            let mut pending = pending_notices()
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
 
-        if pending.len() >= MAX_PENDING_NOTICES {
-            pending.remove(0);
+            if pending.len() >= MAX_PENDING_NOTICES {
+                pending.remove(0);
+            }
+
+            pending.push(notice);
+            return;
         }
 
-        pending.push(notice);
-        return;
-    }
-
-    let _ = app.emit(MESSAGE_EVENT, notice);
-}
-
-fn flush_pending(app: &AppHandle, manual_dnd: bool) {
-    if is_dnd_active(manual_dnd) {
-        return;
-    }
-
-    let pending = {
-        let mut queue = pending_notices()
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-
-        std::mem::take(&mut *queue)
-    };
-
-    for notice in pending {
         let _ = app.emit(MESSAGE_EVENT, notice);
     }
-}
+
+    fn flush_pending(app: &AppHandle, manual_dnd: bool) {
+        if is_dnd_active(manual_dnd) {
+            return;
+        }
+
+        let pending = {
+            let mut queue = pending_notices()
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+
+            std::mem::take(&mut *queue)
+        };
+
+        for notice in pending {
+            let _ = app.emit(MESSAGE_EVENT, notice);
+        }
+    }
 
     static STOP_REQUESTED: AtomicBool = AtomicBool::new(false);
     static WATCHER_HANDLE: OnceLock<Mutex<Option<JoinHandle<()>>>> = OnceLock::new();
@@ -374,135 +374,116 @@ fn flush_pending(app: &AppHandle, manual_dnd: bool) {
         }
     }
 
-    
-fn run(app: &AppHandle) -> Result<(), String> {
-    let source = source_dir().ok_or("LOCALAPPDATA tidak ditemukan")?;
-    let copy_dir = std::env::temp_dir().join("notchboo-notifications");
+    fn run(app: &AppHandle) -> Result<(), String> {
+        let source = source_dir().ok_or("LOCALAPPDATA tidak ditemukan")?;
+        let copy_dir = std::env::temp_dir().join("notchboo-notifications");
 
-    // Bersihkan sisa salinan dari sesi sebelumnya.
-    drop(CopyGuard(&copy_dir));
+        // Bersihkan sisa salinan dari sesi sebelumnya.
+        drop(CopyGuard(&copy_dir));
 
-    let mut last_id: Option<i64> = None;
-    let mut last_seen: Option<Vec<Option<(SystemTime, u64)>>> = None;
+        let mut last_id: Option<i64> = None;
+        let mut last_seen: Option<Vec<Option<(SystemTime, u64)>>> = None;
 
-    let mut failures: u32 = 0;
-    let mut last_error: Option<String> = None;
+        let mut failures: u32 = 0;
+        let mut last_error: Option<String> = None;
 
-    loop {
-        let delay = POLL_INTERVAL + POLL_INTERVAL * failures.min(MAX_BACKOFF_STEPS);
+        loop {
+            let delay = POLL_INTERVAL + POLL_INTERVAL * failures.min(MAX_BACKOFF_STEPS);
 
-        if !wait_or_stop(delay) {
-            break;
-        }
-
-        let manual_dnd = match app
-            .state::<SettingsStore>()
-            .load_or_default()
-        {
-            Ok(settings) => settings.features.notifications.do_not_disturb,
-            Err(error) => {
-                eprintln!(
-                    "[Notifications] Gagal membaca pengaturan DND: {error}"
-                );
-                true
+            if !wait_or_stop(delay) {
+                break;
             }
-        };
 
-        // Kirim notifikasi tertunda ketika semua mode DND sudah nonaktif.
-        flush_pending(app, manual_dnd);
-
-        let current = fingerprint(&source);
-
-        if last_seen.as_ref() == Some(&current) {
-            continue;
-        }
-
-        let snapshot = read_snapshot(&source, &copy_dir, last_id);
-
-        // Jangan memproses notifikasi jika shutdown diminta.
-        if STOP_REQUESTED.load(Ordering::Acquire) {
-            break;
-        }
-
-        match snapshot {
-            Ok(snapshot) => {
-                if failures > 0 {
-                    eprintln!(
-                        "notifikasi: pembaca pulih setelah {failures} kegagalan"
-                    );
-                    failures = 0;
-                    last_error = None;
+            let manual_dnd = match app.state::<SettingsStore>().load_or_default() {
+                Ok(settings) => settings.features.notifications.do_not_disturb,
+                Err(error) => {
+                    eprintln!("[Notifications] Gagal membaca pengaturan DND: {error}");
+                    true
                 }
+            };
 
-                match snapshot {
-                    Snapshot::Baseline(max) => {
-                        last_id = Some(max);
-                        eprintln!(
-                            "notifikasi: pembaca aktif, titik awal id {max}"
-                        );
+            // Kirim notifikasi tertunda ketika semua mode DND sudah nonaktif.
+            flush_pending(app, manual_dnd);
+
+            let current = fingerprint(&source);
+
+            if last_seen.as_ref() == Some(&current) {
+                continue;
+            }
+
+            let snapshot = read_snapshot(&source, &copy_dir, last_id);
+
+            // Jangan memproses notifikasi jika shutdown diminta.
+            if STOP_REQUESTED.load(Ordering::Acquire) {
+                break;
+            }
+
+            match snapshot {
+                Ok(snapshot) => {
+                    if failures > 0 {
+                        eprintln!("notifikasi: pembaca pulih setelah {failures} kegagalan");
+                        failures = 0;
+                        last_error = None;
                     }
 
-                    Snapshot::New { notices, newest } => {
-                        last_id = Some(newest);
+                    match snapshot {
+                        Snapshot::Baseline(max) => {
+                            last_id = Some(max);
+                            eprintln!("notifikasi: pembaca aktif, titik awal id {max}");
+                        }
 
-                        for notice in notices {
-                            if STOP_REQUESTED.load(Ordering::Acquire) {
-                                break;
-                            }
+                        Snapshot::New { notices, newest } => {
+                            last_id = Some(newest);
 
-                            let (retention_days, manual_dnd) = match app
-                                .state::<SettingsStore>()
-                                .load_or_default()
-                            {
-                                Ok(settings) => (
-                                    settings.privacy.retention_days,
-                                    settings.features.notifications.do_not_disturb,
-                                ),
-                                Err(error) => {
-                                    eprintln!(
-                                        "[Notifications] Gagal membaca pengaturan: {error}"
-                                    );
-
-                                    (Some(30), true)
+                            for notice in notices {
+                                if STOP_REQUESTED.load(Ordering::Acquire) {
+                                    break;
                                 }
-                            };
 
-                            // Simpan ke Notification Center meskipun DND aktif.
-                            let center = app.state::<NotificationCenterState>();
+                                let (retention_days, manual_dnd) =
+                                    match app.state::<SettingsStore>().load_or_default() {
+                                        Ok(settings) => (
+                                            settings.privacy.retention_days,
+                                            settings.features.notifications.do_not_disturb,
+                                        ),
+                                        Err(error) => {
+                                            eprintln!(
+                                                "[Notifications] Gagal membaca pengaturan: {error}"
+                                            );
 
-                            if let Err(error) =
-                                center.add(&notice.stored, retention_days)
-                            {
-                                eprintln!(
-                                    "[Notifications] Gagal menyimpan ke inbox: {error}"
-                                );
+                                            (Some(30), true)
+                                        }
+                                    };
+
+                                // Simpan ke Notification Center meskipun DND aktif.
+                                let center = app.state::<NotificationCenterState>();
+
+                                if let Err(error) = center.add(&notice.stored, retention_days) {
+                                    eprintln!("[Notifications] Gagal menyimpan ke inbox: {error}");
+                                }
+
+                                // Tahan event Island ketika DND aktif.
+                                emit_or_queue(app, notice.message, manual_dnd);
                             }
-
-                            // Tahan event Island ketika DND aktif.
-                            emit_or_queue(app, notice.message, manual_dnd);
                         }
                     }
+
+                    last_seen = Some(current);
                 }
 
-                last_seen = Some(current);
-            }
+                Err(error) => {
+                    failures = failures.saturating_add(1);
 
-            Err(error) => {
-                failures = failures.saturating_add(1);
-
-                if last_error.as_deref() != Some(error.as_str()) {
-                    eprintln!(
-                        "notifikasi: {error} (akan dicoba lagi)"
-                    );
-                    last_error = Some(error);
+                    if last_error.as_deref() != Some(error.as_str()) {
+                        eprintln!("notifikasi: {error} (akan dicoba lagi)");
+                        last_error = Some(error);
+                    }
                 }
             }
         }
+
+        Ok(())
     }
-
-    Ok(())
-}
-
 
     /// Notifikasi WhatsApp dengan Id di atas `after`, beserta Id terbesar yang terbaca.
     fn read_new(connection: &Connection, after: i64) -> rusqlite::Result<(Vec<ParsedNotice>, i64)> {

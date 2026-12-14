@@ -1,12 +1,10 @@
-
 use std::path::Path;
 
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 use super::model::{
-    FocusSession, StartFocusSession, now_ms, validate_start,
+    FocusSession, FocusStats, StartFocusSession, now_ms, validate_start,
 };
-
 pub struct FocusDb {
     connection: Connection,
 }
@@ -324,10 +322,41 @@ impl FocusDb {
             .map_err(|error| format!("Tidak bisa membaca riwayat fokus: {error}"))
     }
 
-    fn find_by_id(
-        transaction: &Transaction<'_>,
-        id: &str,
-    ) -> Result<FocusSession, String> {
+    pub fn stats(&self) -> Result<FocusStats, String> {
+    self.connection
+        .query_row(
+            "
+            SELECT
+                COUNT(*) AS total_sessions,
+                COALESCE(SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END), 0),
+                COALESCE(SUM(CASE WHEN status = 'cancelled' THEN 1 ELSE 0 END), 0),
+                COALESCE(SUM(elapsed_ms), 0),
+                COALESCE(
+                    CAST(AVG(CASE WHEN status = 'completed' THEN elapsed_ms END) AS INTEGER),
+                    0
+                ),
+                COALESCE(SUM(CASE WHEN mode = 'pomodoro' THEN 1 ELSE 0 END), 0),
+                COALESCE(SUM(CASE WHEN mode = 'flow' THEN 1 ELSE 0 END), 0)
+            FROM focus_sessions
+            WHERE status IN ('completed', 'cancelled')
+            ",
+            [],
+            |row| {
+                Ok(FocusStats {
+                    total_sessions: row.get(0)?,
+                    completed_sessions: row.get(1)?,
+                    cancelled_sessions: row.get(2)?,
+                    total_focus_ms: row.get(3)?,
+                    average_completed_ms: row.get(4)?,
+                    pomodoro_sessions: row.get(5)?,
+                    flow_sessions: row.get(6)?,
+                })
+            },
+        )
+        .map_err(|error| format!("Tidak bisa membaca statistik Focus Mode: {error}"))
+}
+
+    fn find_by_id(transaction: &Transaction<'_>, id: &str) -> Result<FocusSession, String> {
         transaction
             .query_row(
                 "
@@ -473,4 +502,36 @@ mod tests {
 
         assert!(db.start(&invalid).is_err());
     }
+
+    #[test]
+fn calculates_focus_statistics_from_finished_sessions() {
+    let mut db = database();
+
+    db.start(&input("completed-1")).unwrap();
+    db.finish("completed-1", true).unwrap();
+
+    db.start(&input("cancelled-1")).unwrap();
+    db.finish("cancelled-1", false).unwrap();
+
+    let flow = StartFocusSession {
+        id: "flow-1".into(),
+        task_id: None,
+        task_title: None,
+        mode: FocusTimerMode::Flow,
+        duration_min: None,
+    };
+
+    db.start(&flow).unwrap();
+    db.finish("flow-1", true).unwrap();
+
+    let stats = db.stats().unwrap();
+
+    assert_eq!(stats.total_sessions, 3);
+    assert_eq!(stats.completed_sessions, 2);
+    assert_eq!(stats.cancelled_sessions, 1);
+    assert_eq!(stats.pomodoro_sessions, 2);
+    assert_eq!(stats.flow_sessions, 1);
+    assert!(stats.average_completed_ms >= 0);
+    assert!(stats.total_focus_ms >= 0);
+}
 }
