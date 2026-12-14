@@ -6,13 +6,23 @@ import { useSettings } from "../../hooks/useSettings";
 import { confirmSettingsImport, exportSettings, previewSettingsImport, type AppSettings } from "../../lib/settings";
 import { useSoundSettings } from "../../hooks/useSoundSettings";
 import type { AlarmKind, AlarmSound } from "../../lib/sound";
+import FocusStatisticsSection from "./FocusStatisticsSection";
 
-type Section = "general" | "appearance" | "features" | "shortcuts" | "privacy" | "data" | "about";
+type Section =
+  | "general"
+  | "appearance"
+  | "features"
+  | "focus"
+  | "shortcuts"
+  | "privacy"
+  | "data"
+  | "about";
 
 const SECTIONS: { id: Section; label: string; description: string }[] = [
   { id: "general", label: "Umum", description: "Perilaku dan startup aplikasi" },
   { id: "appearance", label: "Tampilan", description: "Tema dan tampilan Island" },
   { id: "features", label: "Fitur", description: "Preferensi dan fitur Mochi" },
+  { id: "focus", label: "Focus Mode", description: "Statistik dan riwayat sesi fokus" },
   { id: "shortcuts", label: "Shortcut", description: "Pintasan keyboard" },
   { id: "privacy", label: "Privasi", description: "Kontrol data dan akses" },
   { id: "data", label: "Data Management", description: "Ekspor dan impor konfigurasi" },
@@ -728,6 +738,10 @@ export default function SettingsPage() {
                 <p className="mt-3 rounded-lg border border-white/5 bg-white/[0.025] p-3 text-xs leading-relaxed text-white/40">Clipboard Manager hanya menyimpan teks. Data disimpan secara lokal di perangkat dan tidak dikirim ke server.</p>
               </section>
             )}
+
+            {activeSection === "focus" && (
+  <FocusStatisticsSection />
+)}
 
             {activeSection === "shortcuts" && (
               <section>

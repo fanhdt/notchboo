@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { focusIpc, type FocusSession, type FocusStats } from "@/lib/focus";
+import { focusIpc, type FocusSession, type FocusStats } from "./../lib/focus";
 
 interface FocusStatsState {
   stats: FocusStats | null;
