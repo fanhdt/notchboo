@@ -11,10 +11,10 @@ import ControlButton from "./ControlButton";
 import IslandPages from "./IslandPages";
 import IslandShape from "./IslandShape";
 import MessageNotice from "./MessageNotice";
-import Mochi from "./Mochi";
+import IslandMascot from "./IslandMascot";
 import { formatClock } from "./PomodoroView";
 import FocusOverlay from "./FocusOverlay";
-const MemoMochi = memo(Mochi);
+const MemoMascot = memo(IslandMascot);
 
 const ISLAND_PAGES = ["media", "system", "pomodoro", "water", "tasks", "shelf", "sound"] as const;
 
@@ -160,7 +160,7 @@ export default function NotchIsland({ c }: { c: IslandController }) {
         <MessageNotice key={notice.key} notice={notice} />
       ) : state === "compact" ? (
           <div className="flex h-full w-full items-center justify-center gap-2">
-  <MemoMochi peeking={c.peeking} />
+  <MemoMascot peeking={c.peeking} focusRunning={c.focusSession.session?.status === "running"} />
 
   {c.focusSession.session && (
     <span className="text-[11px] font-medium tabular-nums text-[#c8e63c]">
