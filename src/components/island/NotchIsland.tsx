@@ -13,7 +13,7 @@ import IslandShape from "./IslandShape";
 import MessageNotice from "./MessageNotice";
 import Mochi from "./Mochi";
 import { formatClock } from "./PomodoroView";
-
+import FocusOverlay from "./FocusOverlay";
 const MemoMochi = memo(Mochi);
 
 const ISLAND_PAGES = ["media", "system", "pomodoro", "water", "tasks", "shelf", "sound"] as const;
@@ -156,16 +156,22 @@ export default function NotchIsland({ c }: { c: IslandController }) {
         <IslandShape width={w} height={h} radius={radius} ear={ear} />
 
         <div className="relative z-10 h-full w-full overflow-hidden" style={{ clipPath: "inset(0 12px 0 12px)" }}>
-          {notice ? (
-            <MessageNotice key={notice.key} notice={notice} />
-          ) : state === "compact" ? (
-            <div className="flex h-full w-full items-center justify-center gap-2">
-              <MemoMochi peeking={c.peeking} />
+              {notice ? (
+        <MessageNotice key={notice.key} notice={notice} />
+      ) : state === "compact" ? (
+          <div className="flex h-full w-full items-center justify-center gap-2">
+  <MemoMochi peeking={c.peeking} />
 
-              {timer.running && <span className="text-[11px] font-medium tabular-nums text-[#c8e63c]">{formatClock(timer.remainingMs)}</span>}
-            </div>
-          ) : (
-            <>
+  {c.focusSession.session && (
+    <span className="text-[11px] font-medium tabular-nums text-[#c8e63c]">
+      {formatClock(timer.remainingMs)}
+    </span>
+  )}
+</div>
+          ) : c.focusSession.session ? (
+  <FocusOverlay c={c} />
+) : (
+  <>
               {/* PAGE NAVIGATION */}
               <div className="absolute inset-x-0 top-1 z-20 flex items-center justify-center">
                 <div className="flex items-center gap-1">
